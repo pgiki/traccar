@@ -137,7 +137,12 @@ public class OmniEbikeProtocolDecoder extends BaseProtocolDecoder {
             position.setLongitude(last.getLongitude());
             position.setAltitude(last.getAltitude());
             position.setCourse(last.getCourse());
-            position.setAccuracy(last.getAccuracy());
+            if (last.getAccuracy() > 0) {
+                position.setAccuracy(last.getAccuracy());
+            } else {
+                position.setAccuracy(1000.0);
+            }
+            position.set(Position.KEY_APPROXIMATE, true);
             position.setOutdated(false);
         }
     }
@@ -160,7 +165,12 @@ public class OmniEbikeProtocolDecoder extends BaseProtocolDecoder {
             position.setLatitude(last.getLatitude());
             position.setLongitude(last.getLongitude());
             position.setAltitude(last.getAltitude());
-            position.setAccuracy(last.getAccuracy());
+            if (last.getAccuracy() > 0) {
+                position.setAccuracy(last.getAccuracy());
+            } else {
+                position.setAccuracy(1000.0);
+            }
+            position.set(Position.KEY_APPROXIMATE, true);
             position.setOutdated(false);
         }
     }
