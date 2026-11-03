@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE properties SYSTEM 'http://java.sun.com/dtd/properties.dtd'>
+<properties>
+
+    <entry key='web.path'>./traccar-web/build</entry>
+    <entry key='logger.console'>true</entry>
+    <entry key='logger.level'>info</entry>
+
+    <!-- <entry key='database.driver'>org.h2.Driver</entry>
+    <entry key='database.url'>jdbc:h2:./target/database2</entry>
+    <entry key='database.user'>sa</entry>
+    <entry key='database.password' /> -->
+
+    <!-- database start -->
+    <entry key='database.driver'>org.postgresql.Driver</entry>
+    <entry key='database.url'>jdbc:postgresql://localhost:5432/traccar</entry>
+    <entry key='database.user'>giki</entry>
+    <entry key='database.password' />
+    <!-- database end -->
+    <entry key='mail.smtp.host'>mail.fikachu.com</entry>
+    <entry key='mail.smtp.port'>587</entry>
+    <entry key='mail.smtp.user'>no-reply@fikachu.com</entry>
+    <entry key='mail.smtp.from'>no-reply@fikachu.com</entry>
+    <entry key='mail.smtp.password'>sTBigr14</entry>
+    <entry key='mail.smtp.starttls.enable'>true</entry>
+    <entry key='mail.smtp.fromName'>FikaChu No-Reply</entry>
+    <!-- start openid -->
+    <entry key='openid.clientId'>traccar</entry>
+    <entry key='openid.clientSecret'>traccar</entry>
+    <entry key='openid.force'>false</entry>
+    <entry key='openid.issuerUrl'>https://oidc.fikachu.com</entry>
+    <!-- openid end -->
+    <!-- <entry key='web.url'>http://localhost:8082</entry> -->
+    <entry key='notificator.types'>web,mail</entry>
+    <entry key='protocols.enable'>omniebike,flespi</entry>
+    <entry key='server.registration'>true</entry>
+    <entry key='event.forward.url'>
+        http://127.0.0.1:8080/iot/v1/webhooks/traccar/69e37a2e-d0dc-42b2-ae4b-e681ba8a1fe5/</entry>
+    <!-- filtering -->
+    <entry key='filter.enable'>true</entry>
+    <entry key='filter.invalid'>true</entry>
+    <entry key='filter.zero'>true</entry>
+    <entry key='filter.duplicate'>true</entry>
+    <entry key='filter.outdated'>true</entry>
+    <entry key='filter.future'>86400</entry>
+    <entry key='filter.past'>86400</entry>
+    <entry key='filter.distance'>5</entry>
+    <entry key='filter.maxSpeed'>150</entry>
+    <entry key='filter.accuracy'>50</entry>
+    <entry key='filter.approximate'>true</entry>
+    <!-- <entry key='filter.static'>true</entry> -->
+    <!-- <entry key='filter.minPeriod'>30</entry> -->
+
+</properties>

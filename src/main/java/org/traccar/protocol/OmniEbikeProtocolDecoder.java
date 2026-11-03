@@ -326,6 +326,8 @@ public class OmniEbikeProtocolDecoder extends BaseProtocolDecoder {
             if (!validity.equals("A") || safeStr(values, dataIndex + 3).isEmpty()) {
                 getLastLocation(position, null);
                 position.setValid(false);
+                position.setAccuracy(1000.0);
+                position.set(Position.KEY_APPROXIMATE, true);
                 injectCachedBattery(position, deviceSession.getDeviceId());
                 return position;
             }
@@ -346,7 +348,24 @@ public class OmniEbikeProtocolDecoder extends BaseProtocolDecoder {
                 position.set(Position.KEY_SATELLITES, safeInt(values, dataIndex + 7));
             }
             if (!safeStr(values, dataIndex + 8).isEmpty()) {
-                position.set(Position.KEY_HDOP, Double.parseDouble(safeStr(values, dataIndex + 8)));
+                double hdop = Double.parseDouble(safeStr(values, dataIndex + 8));
+                position.set(Position.KEY_HDOP, hdop);
+                // Omniebike D0 often reports HDOP but not accuracy; derive a rough accuracy
+                // and mark as approximate for poor fixes so filters can handle them
+                if (hdop > 0) {
+                    double accuracy = hdop * 5.0;
+                    if (accuracy < 50.0) {
+                        accuracy = 50.0;
+                    }
+                    position.setAccuracy(accuracy);
+                    if (hdop > 5.0 || safeInt(values, dataIndex + 7) < 4) {
+                        position.set(Position.KEY_APPROXIMATE, true);
+                    }
+                }
+            } else {
+                // No HDOP reported - mark as approximate with high accuracy
+                position.setAccuracy(1000.0);
+                position.set(Position.KEY_APPROXIMATE, true);
             }
 
             String dateStr = safeStr(values, dataIndex + 9);
