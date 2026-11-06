@@ -474,9 +474,11 @@ public class OmniEbikeProtocolDecoder extends BaseProtocolDecoder {
                 if (!safeStr(values, dataIndex + 2).isEmpty()) {
                     position.set("operationSequence", Long.parseLong(safeStr(values, dataIndex + 2)));
                 }
-                if (status == 0 && !serverOrigin) {
-                    position.set("localOperation", true);
+                if (status == 0) {
                     position.addAlarm(Position.ALARM_UNLOCK);
+                    if (!serverOrigin) {
+                        position.set("localOperation", true);
+                    }
                 }
                 sendResponse(channel, remoteAddress, responseHeader, imei, "L0");
             }
@@ -497,9 +499,11 @@ public class OmniEbikeProtocolDecoder extends BaseProtocolDecoder {
                     int rideMins = safeInt(values, dataIndex + 3);
                     position.set(Position.KEY_DRIVING_TIME, (long) rideMins * 60L * 1000L);
                 }
-                if (status == 0 && !serverOrigin) {
-                    position.set("localOperation", true);
+                if (status == 0) {
                     position.addAlarm(Position.ALARM_LOCK);
+                    if (!serverOrigin) {
+                        position.set("localOperation", true);
+                    }
                 }
                 sendResponse(channel, remoteAddress, responseHeader, imei, "L1");
             }

@@ -36,6 +36,16 @@ public class AlarmEventHandler extends BasePositionEventHandler {
         ignoreDuplicates = config.getBoolean(Keys.EVENT_IGNORE_DUPLICATE_ALERTS);
     }
 
+    public Event createUnpositionedEvent(Position position, String alarm) {
+        String alarmString = position.getString(Position.KEY_ALARM);
+        if (alarmString != null && Arrays.asList(alarmString.split(",")).contains(alarm)) {
+            Event event = new Event(Event.TYPE_ALARM, position.getDeviceId());
+            event.set(Position.KEY_ALARM, alarm);
+            return event;
+        }
+        return null;
+    }
+
     @Override
     protected void onPosition(Position position, Position lastPosition, Callback callback) {
         String alarmString = position.getString(Position.KEY_ALARM);

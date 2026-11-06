@@ -29,8 +29,26 @@ public class CommandResultEventHandler extends BaseEventHandler {
         Object commandResult = position.getAttributes().get(Position.KEY_RESULT);
         if (commandResult != null) {
             Event event = new Event(Event.TYPE_COMMAND_RESULT, position);
-            event.set(Position.KEY_RESULT, (String) commandResult);
+            copyCommandResultAttributes(position, event, commandResult);
             callback.eventDetected(event);
+        }
+    }
+
+    public Event createUnpositionedEvent(Position position) {
+        Object commandResult = position.getAttributes().get(Position.KEY_RESULT);
+        if (commandResult != null) {
+            Event event = new Event(Event.TYPE_COMMAND_RESULT, position.getDeviceId());
+            copyCommandResultAttributes(position, event, commandResult);
+            return event;
+        }
+        return null;
+    }
+
+    private void copyCommandResultAttributes(Position position, Event event, Object commandResult) {
+        event.set(Position.KEY_RESULT, (String) commandResult);
+        Object lock = position.getAttributes().get(Position.KEY_LOCK);
+        if (lock instanceof Boolean lockState) {
+            event.set(Position.KEY_LOCK, lockState);
         }
     }
 

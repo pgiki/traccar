@@ -59,9 +59,11 @@ import org.traccar.handler.events.OverspeedEventHandler;
 import org.traccar.handler.events.ProximityEventHandler;
 import org.traccar.handler.network.AcknowledgementHandler;
 import org.traccar.helper.PositionLogger;
+import org.traccar.model.Event;
 import org.traccar.model.Position;
 import org.traccar.session.cache.CacheManager;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
@@ -79,6 +81,8 @@ public class ProcessingHandler extends ChannelInboundHandlerAdapter implements B
     private final PositionLogger positionLogger;
     private final BufferingManager bufferingManager;
     private final List<BasePositionHandler> positionHandlers;
+    private final CommandResultEventHandler filteredCommandResultEventHandler;
+    private final AlarmEventHandler filteredAlarmEventHandler;
     private final List<BaseEventHandler> eventHandlers;
     private final PostProcessHandler postProcessHandler;
 
@@ -98,6 +102,8 @@ public class ProcessingHandler extends ChannelInboundHandlerAdapter implements B
         this.notificationManager = notificationManager;
         this.positionLogger = positionLogger;
         bufferingManager = new BufferingManager(config, this);
+        filteredCommandResultEventHandler = injector.getInstance(CommandResultEventHandler.class);
+        filteredAlarmEventHandler = injector.getInstance(AlarmEventHandler.class);
 
         positionHandlers = Stream.of(
                 ComputedAttributesHandler.Early.class,
@@ -179,6 +185,16 @@ public class ProcessingHandler extends ChannelInboundHandlerAdapter implements B
                             processEventHandlers(ctx, position);
                         }
                     } else {
+                        Event commandResult = filteredCommandResultEventHandler.createUnpositionedEvent(position);
+                        if (commandResult != null) {
+                            notificationManager.updateEvents(Collections.singletonMap(commandResult, null));
+                        }
+                        for (String alarm : List.of(Position.ALARM_LOCK, Position.ALARM_UNLOCK)) {
+                            Event alarmEvent = filteredAlarmEventHandler.createUnpositionedEvent(position, alarm);
+                            if (alarmEvent != null) {
+                                notificationManager.updateEvents(Collections.singletonMap(alarmEvent, null));
+                            }
+                        }
                         finishedProcessing(ctx, position, true);
                     }
                 };

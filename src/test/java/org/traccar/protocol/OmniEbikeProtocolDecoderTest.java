@@ -103,7 +103,7 @@ public class OmniEbikeProtocolDecoderTest extends ProtocolTest {
                 text("*SCOR,OM,123456789123456,L0,0,1234,1497689816#"));
         assertNotNull(deviceAUnlock);
         assertFalse(((Position) deviceAUnlock).hasAttribute("localOperation"));
-        assertNull(((Position) deviceAUnlock).getAttributes().get(Position.KEY_ALARM));
+        assertEquals(Position.ALARM_UNLOCK, ((Position) deviceAUnlock).getString(Position.KEY_ALARM));
     }
 
     @Test
@@ -228,7 +228,7 @@ public class OmniEbikeProtocolDecoderTest extends ProtocolTest {
                 "*SCOR,OM,123456789123456,L1,3,1234,1497689816,0#"),
                 Position.KEY_RESULT, "3");
 
-        // --- R0 authorized then L0: no localOperation alarm ---
+        // --- R0 authorized then L0: unlock alarm without localOperation ---
         Position knownDevice = (Position) decoder.decode(null, null,
                 text("*SCOR,OM,123456789123456,Q0,412,80,28#"));
         assertNotNull(knownDevice);
@@ -240,8 +240,20 @@ public class OmniEbikeProtocolDecoderTest extends ProtocolTest {
         Object serverUnlock = decoder.decode(null, null,
                 text("*SCOR,OM,123456789123456,L0,0,1234,1497689816#"));
         assertNotNull(serverUnlock);
+        assertEquals(Position.ALARM_UNLOCK, ((Position) serverUnlock).getString(Position.KEY_ALARM));
         assertFalse(((Position) serverUnlock).hasAttribute("localOperation"));
-        assertNull(((Position) serverUnlock).getAttributes().get(Position.KEY_ALARM));
+
+        // --- R0 authorized then L1: lock alarm without localOperation ---
+        decoder.setPendingCommand(deviceId, Command.TYPE_ENGINE_STOP);
+        verifyAttribute(decoder, text(
+                "*SCOR,OM,123456789123456,R0,1,55,1234,1497689816#"),
+                "r0Op", 1);
+        Object serverLock = decoder.decode(null, null,
+                text("*SCOR,OM,123456789123456,L1,0,1234,1497689816,3#"));
+        assertNotNull(serverLock);
+        assertEquals(Position.ALARM_LOCK, ((Position) serverLock).getString(Position.KEY_ALARM));
+        assertFalse(((Position) serverLock).hasAttribute("localOperation"));
+
         // Pending consumed — next unsolicited R0 is unauthorized again
         verifyAttribute(decoder, text(
                 "*SCOR,OM,123456789123456,R0,0,55,1234,1497689816#"),
