@@ -60,6 +60,27 @@ public final class Keys {
             List.of(KeyType.CONFIG));
 
     /**
+     * Protocol-specific server-side TLS key store. Used only when SSL is enabled for a protocol.
+     */
+    public static final ConfigSuffix<String> PROTOCOL_SSL_KEYSTORE = new StringConfigSuffix(
+            ".sslKeyStore",
+            List.of(KeyType.CONFIG));
+
+    /**
+     * Password for the protocol-specific server-side TLS key store.
+     */
+    public static final ConfigSuffix<String> PROTOCOL_SSL_KEYSTORE_PASSWORD = new StringConfigSuffix(
+            ".sslKeyStorePassword",
+            List.of(KeyType.CONFIG));
+
+    /**
+     * Type of the protocol-specific server-side TLS key store.
+     */
+    public static final ConfigSuffix<String> PROTOCOL_SSL_KEYSTORE_TYPE = new StringConfigSuffix(
+            ".sslKeyStoreType",
+            List.of(KeyType.CONFIG));
+
+    /**
      * Connection timeout value in seconds. Because sometimes there is no way to detect a lost TCP connection, old
      * connections stay in an open state. On most systems there is a limit on the number of open connections, so this
      * leads to problems with establishing new connections when the number of devices is high or device data

@@ -28,14 +28,20 @@ import io.netty.util.concurrent.GlobalEventExecutor;
 import org.traccar.config.Config;
 import org.traccar.config.Keys;
 
+import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLEngine;
+import java.io.InputStream;
 import java.net.InetSocketAddress;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyStore;
 
 public abstract class TrackerServer implements TrackerConnector {
 
     private final boolean datagram;
     private final boolean secure;
+    private final SSLContext sslContext;
 
     @SuppressWarnings("rawtypes")
     private final AbstractBootstrap bootstrap;
@@ -57,6 +63,7 @@ public abstract class TrackerServer implements TrackerConnector {
 
     public TrackerServer(Config config, String protocol, boolean datagram) {
         secure = config.getBoolean(Keys.PROTOCOL_SSL.withPrefix(protocol));
+        sslContext = secure ? getSslContext(config, protocol) : null;
         address = config.getString(Keys.PROTOCOL_ADDRESS.withPrefix(protocol));
         port = config.getInteger(Keys.PROTOCOL_PORT.withPrefix(protocol));
 
@@ -65,7 +72,7 @@ public abstract class TrackerServer implements TrackerConnector {
             protected void addTransportHandlers(PipelineBuilder pipeline) {
                 try {
                     if (isSecure()) {
-                        SSLEngine engine = SSLContext.getDefault().createSSLEngine();
+                        SSLEngine engine = sslContext.createSSLEngine();
                         engine.setUseClientMode(false);
                         pipeline.addLast(new SslHandler(engine));
                     }
@@ -92,6 +99,39 @@ public abstract class TrackerServer implements TrackerConnector {
                     .group(eventLoopGroupFactory.getBossGroup(), eventLoopGroupFactory.getWorkerGroup())
                     .channel(NioServerSocketChannel.class)
                     .childHandler(pipelineFactory);
+        }
+    }
+
+    private static SSLContext getSslContext(Config config, String protocol) {
+        String keyStorePath = config.getString(Keys.PROTOCOL_SSL_KEYSTORE.withPrefix(protocol));
+        if (keyStorePath == null) {
+            try {
+                return SSLContext.getDefault();
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        }
+
+        String keyStoreType = config.getString(Keys.PROTOCOL_SSL_KEYSTORE_TYPE.withPrefix(protocol));
+        if (keyStoreType == null) {
+            keyStoreType = KeyStore.getDefaultType();
+        }
+        String keyStorePassword = config.getString(Keys.PROTOCOL_SSL_KEYSTORE_PASSWORD.withPrefix(protocol));
+        char[] password = keyStorePassword != null ? keyStorePassword.toCharArray() : new char[0];
+
+        try {
+            KeyStore keyStore = KeyStore.getInstance(keyStoreType);
+            try (InputStream inputStream = Files.newInputStream(Path.of(keyStorePath))) {
+                keyStore.load(inputStream, password);
+            }
+            KeyManagerFactory keyManagerFactory =
+                    KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+            keyManagerFactory.init(keyStore, password);
+            SSLContext sslContext = SSLContext.getInstance("TLS");
+            sslContext.init(keyManagerFactory.getKeyManagers(), null, null);
+            return sslContext;
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to initialize SSL context for protocol " + protocol, e);
         }
     }
 
