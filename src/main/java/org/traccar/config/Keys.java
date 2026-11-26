@@ -84,6 +84,20 @@ public final class Keys {
             List.of(KeyType.CONFIG));
 
     /**
+     * MQTT username used by a device to connect to the protocol listener.
+     */
+    public static final ConfigSuffix<String> PROTOCOL_USERNAME = new StringConfigSuffix(
+            ".username",
+            List.of(KeyType.CONFIG));
+
+    /**
+     * MQTT password used by a device to connect to the protocol listener.
+     */
+    public static final ConfigSuffix<String> PROTOCOL_PASSWORD = new StringConfigSuffix(
+            ".password",
+            List.of(KeyType.CONFIG));
+
+    /**
      * Default protocol mask to use. Currently used only by Skypatrol protocol.
      */
     public static final ConfigSuffix<Integer> PROTOCOL_MASK = new IntegerConfigSuffix(

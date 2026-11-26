@@ -1,0 +1,126 @@
+package org.traccar.protocol;
+
+import io.netty.handler.codec.mqtt.MqttMessageBuilders;
+import io.netty.handler.codec.mqtt.MqttQoS;
+import io.netty.buffer.Unpooled;
+import org.junit.jupiter.api.Test;
+import org.traccar.Protocol;
+import org.traccar.ProtocolTest;
+import org.traccar.config.Config;
+import org.traccar.config.Keys;
+import org.traccar.model.Position;
+
+import java.nio.charset.StandardCharsets;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+public class FitriderProtocolDecoderTest extends ProtocolTest {
+
+    private static class TestDecoder extends FitriderProtocolDecoder {
+
+        TestDecoder() {
+            super(null);
+        }
+
+        TestDecoder(Protocol protocol) {
+            super(protocol);
+        }
+
+        Object decodeMessage(Object message) throws Exception {
+            return decode(null, null, message);
+        }
+
+        boolean authenticateMessage(io.netty.handler.codec.mqtt.MqttConnectMessage message) {
+            return authenticate(message);
+        }
+
+    }
+
+    @Test
+    public void testAuthentication() throws Exception {
+
+        Protocol protocol = mock(Protocol.class);
+        when(protocol.getName()).thenReturn("fitrider");
+        var decoder = inject(new TestDecoder(protocol));
+
+        Config config = new Config();
+        config.setString(Keys.PROTOCOL_USERNAME.withPrefix("fitrider"), "tracker-user");
+        config.setString(Keys.PROTOCOL_PASSWORD.withPrefix("fitrider"), "tracker-password");
+        decoder.setConfig(config);
+
+        assertTrue(decoder.authenticateMessage(MqttMessageBuilders.connect()
+                .clientId("vehicle-123")
+                .username("tracker-user")
+                .password("tracker-password".getBytes(StandardCharsets.UTF_8))
+                .build()));
+        assertFalse(decoder.authenticateMessage(MqttMessageBuilders.connect()
+                .clientId("vehicle-123")
+                .username("wrong-user")
+                .password("wrong-password".getBytes(StandardCharsets.UTF_8))
+                .build()));
+
+    }
+
+    private static io.netty.handler.codec.mqtt.MqttPublishMessage publish(String payload) {
+        return MqttMessageBuilders.publish()
+                .topicName("bike")
+                .qos(MqttQoS.AT_LEAST_ONCE)
+                .messageId(1)
+                .payload(Unpooled.copiedBuffer(payload, StandardCharsets.UTF_8))
+                .build();
+    }
+
+    @Test
+    public void testDecode() throws Exception {
+
+        var decoder = inject(new TestDecoder());
+
+        verifyNull(decoder, MqttMessageBuilders.connect().clientId("vehicle-123").build());
+        verifyPosition(decoder, publish(
+                "{\"a\":19,\"i\":\"vehicle-123\",\"g\":\"30.343145,120.107048,0,0\",\"t\":1697040000}"),
+                position("2023-10-11 16:00:00.000", true, 30.343145, 120.107048));
+
+        verifyNull(decoder, publish(
+                "{\"a\":19,\"g\":\"3020.5887,12006.4229,0,0\",\"t\":1697040000}"));
+
+    }
+
+    @Test
+    public void testStatus() throws Exception {
+
+        var decoder = inject(new TestDecoder());
+
+        verifyNull(decoder, MqttMessageBuilders.connect().clientId("vehicle-123").build());
+
+        Position position = (Position) decoder.decodeMessage(publish(
+                "{\"a\":27,\"i\":\"vehicle-123\",\"b\":87,\"c\":0,\"s\":1,\"r\":37.5,\"v\":25,\"x\":1}"));
+        assertEquals(87, position.getAttributes().get(Position.KEY_BATTERY_LEVEL));
+        assertEquals(37.5, position.getAttributes().get(Position.KEY_BATTERY));
+        assertEquals(true, position.getAttributes().get(Position.KEY_IGNITION));
+        assertEquals(true, position.getAttributes().get("stationAttached"));
+        assertEquals(Position.ALARM_FALL_DOWN, position.getAttributes().get(Position.KEY_ALARM));
+
+    }
+
+    @Test
+    public void testVehicleParameters() throws Exception {
+
+        var decoder = inject(new TestDecoder());
+
+        verifyNull(decoder, MqttMessageBuilders.connect().clientId("vehicle-123").build());
+
+        Position position = (Position) decoder.decodeMessage(publish(
+                "{\"a\":16,\"k \":2025,\"p\":18,\"e\":0,\"b\":91,\"y\":3600,\"q\":120,\"w\":60,\"z\":2,\"c\":0}"));
+        assertEquals(25, position.getAttributes().get(Position.KEY_SPEED_LIMIT));
+        assertEquals(91, position.getAttributes().get(Position.KEY_BATTERY_LEVEL));
+        assertEquals(3_600_000L, position.getAttributes().get(Position.KEY_HOURS));
+        assertEquals(120_000.0, position.getAttributes().get(Position.KEY_ODOMETER));
+        assertEquals(2_000.0, position.getAttributes().get(Position.KEY_ODOMETER_TRIP));
+
+    }
+
+}

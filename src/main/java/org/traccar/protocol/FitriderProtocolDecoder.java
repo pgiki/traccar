@@ -1,0 +1,301 @@
+/*
+ * Copyright 2026 Anton Tananaev (anton@traccar.org)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.traccar.protocol;
+
+import io.netty.handler.codec.mqtt.MqttConnectMessage;
+import io.netty.handler.codec.mqtt.MqttPublishMessage;
+import jakarta.json.Json;
+import jakarta.json.JsonNumber;
+import jakarta.json.JsonObject;
+import jakarta.json.JsonString;
+import jakarta.json.JsonValue;
+import org.apache.kafka.common.utils.ByteBufferInputStream;
+import org.traccar.BaseMqttProtocolDecoder;
+import org.traccar.Protocol;
+import org.traccar.config.Keys;
+import org.traccar.helper.UnitsConverter;
+import org.traccar.model.Position;
+import org.traccar.session.DeviceSession;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Date;
+import java.util.Objects;
+
+public class FitriderProtocolDecoder extends BaseMqttProtocolDecoder {
+
+    public FitriderProtocolDecoder(Protocol protocol) {
+        super(protocol);
+    }
+
+    @Override
+    protected boolean authenticate(MqttConnectMessage message) {
+        String username = getConfig().getString(Keys.PROTOCOL_USERNAME.withPrefix(getProtocolName()));
+        String password = getConfig().getString(Keys.PROTOCOL_PASSWORD.withPrefix(getProtocolName()));
+        if (username == null && password == null) {
+            return true;
+        }
+        String clientUsername = message.payload().userName();
+        byte[] passwordBytes = message.payload().passwordInBytes();
+        String clientPassword = passwordBytes != null ? new String(passwordBytes, StandardCharsets.UTF_8) : null;
+        return Objects.equals(username, clientUsername) && Objects.equals(password, clientPassword);
+    }
+
+    private static JsonValue getValue(JsonObject json, String key) {
+        JsonValue value = json.get(key);
+        if (value == null) {
+            for (String candidate : json.keySet()) {
+                if (candidate.trim().equals(key)) {
+                    value = json.get(candidate);
+                    break;
+                }
+            }
+        }
+        return value;
+    }
+
+    private static String getString(JsonObject json, String key) {
+        JsonValue value = getValue(json, key);
+        if (value instanceof JsonString string) {
+            return string.getString();
+        } else if (value != null && value.getValueType() != JsonValue.ValueType.NULL) {
+            return value.toString();
+        }
+        return null;
+    }
+
+    private static Double getDouble(JsonObject json, String key) {
+        JsonValue value = getValue(json, key);
+        try {
+            if (value instanceof JsonNumber number) {
+                return number.doubleValue();
+            } else if (value instanceof JsonString string) {
+                return Double.parseDouble(string.getString());
+            }
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        return null;
+    }
+
+    private static Integer getInteger(JsonObject json, String key) {
+        Double value = getDouble(json, key);
+        return value != null ? value.intValue() : null;
+    }
+
+    private static Date getTime(JsonObject json) {
+        Double timestamp = getDouble(json, "t");
+        return timestamp != null ? new Date((long) (timestamp * 1000)) : new Date();
+    }
+
+    private Position newPosition(DeviceSession deviceSession, Date time) {
+        Position position = new Position(getProtocolName());
+        position.setDeviceId(deviceSession.getDeviceId());
+        position.setTime(time);
+        return position;
+    }
+
+    private Object decodeLocation(DeviceSession deviceSession, JsonObject json) {
+        String location = getString(json, "g");
+        if (location == null) {
+            return null;
+        }
+        String[] values = location.split(",");
+        if (values.length < 2) {
+            return null;
+        }
+
+        double latitude;
+        double longitude;
+        try {
+            latitude = Double.parseDouble(values[0].trim());
+            longitude = Double.parseDouble(values[1].trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        if (!Double.isFinite(latitude) || !Double.isFinite(longitude)
+                || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+            return null;
+        }
+
+        Position position = newPosition(deviceSession, getTime(json));
+        position.setValid(true);
+        position.setLatitude(latitude);
+        position.setLongitude(longitude);
+
+        if (values.length > 2) {
+            position.set("businessType", values[2].trim());
+            if ("1".equals(values[2].trim())) {
+                position.addAlarm(Position.ALARM_GENERAL);
+            }
+        }
+        if (values.length > 3) {
+            position.set("locationType", values[3].trim());
+            position.set(Position.KEY_APPROXIMATE, "1".equals(values[3].trim()));
+        }
+        return position;
+    }
+
+    private Object decodeStatus(DeviceSession deviceSession, JsonObject json) {
+        Position position = newPosition(deviceSession, new Date());
+        getLastLocation(position, position.getDeviceTime());
+
+        Integer battery = getInteger(json, "b");
+        if (battery != null) {
+            position.set(Position.KEY_BATTERY_LEVEL, battery);
+        }
+        Integer powerStatus = getInteger(json, "c");
+        if (powerStatus != null) {
+            position.set(Position.KEY_IGNITION, powerStatus == 0);
+            position.set(Position.KEY_STATUS, powerStatus == 0 ? "on" : "off");
+        }
+        Integer posture = getInteger(json, "s");
+        if (posture != null) {
+            position.set("posture", posture);
+            if (posture == 1) {
+                position.addAlarm(Position.ALARM_FALL_DOWN);
+            }
+        }
+        Double voltage = getDouble(json, "r");
+        if (voltage != null) {
+            position.set(Position.KEY_BATTERY, voltage);
+        }
+        Integer sensitivity = getInteger(json, "v");
+        if (sensitivity != null) {
+            position.set("vibrationSensitivity", sensitivity);
+        }
+        Integer station = getInteger(json, "x");
+        if (station != null) {
+            position.set("stationAttached", station == 1);
+        }
+        return position;
+    }
+
+    private Object decodeParameters(DeviceSession deviceSession, JsonObject json) {
+        Position position = newPosition(deviceSession, new Date());
+        getLastLocation(position, position.getDeviceTime());
+
+        Integer speedLimit = getInteger(json, "k");
+        if (speedLimit != null) {
+            position.set(Position.KEY_SPEED_LIMIT, speedLimit - 2000);
+        }
+        Double speed = getDouble(json, "p");
+        if (speed != null) {
+            position.setSpeed(UnitsConverter.knotsFromKph(speed));
+        }
+        Integer error = getInteger(json, "e");
+        if (error != null) {
+            position.set("errorCode", error);
+            if (error != 0) {
+                position.addAlarm(Position.ALARM_FAULT);
+            }
+        }
+        Integer battery = getInteger(json, "b");
+        if (battery != null) {
+            position.set(Position.KEY_BATTERY_LEVEL, battery);
+        }
+        Integer totalTime = getInteger(json, "y");
+        if (totalTime != null) {
+            position.set(Position.KEY_HOURS, totalTime * 1000L);
+        }
+        Double totalMileage = getDouble(json, "q");
+        if (totalMileage != null) {
+            position.set(Position.KEY_ODOMETER, totalMileage * 1000);
+        }
+        Integer tripTime = getInteger(json, "w");
+        if (tripTime != null) {
+            position.set("tripDuration", tripTime);
+        }
+        Double tripMileage = getDouble(json, "z");
+        if (tripMileage != null) {
+            position.set(Position.KEY_ODOMETER_TRIP, tripMileage * 1000);
+        }
+        Integer powerStatus = getInteger(json, "c");
+        if (powerStatus != null) {
+            position.set(Position.KEY_IGNITION, powerStatus == 0);
+            position.set(Position.KEY_STATUS, powerStatus == 0 ? "on" : "off");
+        }
+        return position;
+    }
+
+    private Object decodeAcknowledgement(DeviceSession deviceSession, JsonObject json, int action) {
+        Position position = newPosition(deviceSession, new Date());
+        getLastLocation(position, position.getDeviceTime());
+
+        Integer status = getInteger(json, "s");
+        String result = "command " + action;
+        if (status != null) {
+            result += ", status " + status;
+        }
+        position.set(Position.KEY_RESULT, result);
+
+        switch (action) {
+            case 22 -> {
+                position.set(Position.KEY_VERSION_HW, getString(json, "h"));
+                position.set(Position.KEY_VERSION_FW, getString(json, "f"));
+                position.set("simNumber", getString(json, "c"));
+                position.set("imei", getString(json, "m"));
+            }
+            case 25 -> position.set("imei", getString(json, "h"));
+            case 84 -> {
+                Integer locked = getInteger(json, "s");
+                if (locked != null) {
+                    position.set(Position.KEY_LOCK, locked == 0);
+                }
+            }
+            case 98 -> {
+                Integer signal = getInteger(json, "x");
+                if (signal != null) {
+                    position.set(Position.KEY_RSSI, signal);
+                }
+            }
+            default -> {
+            }
+        }
+        return position;
+    }
+
+    @Override
+    protected Object decode(DeviceSession deviceSession, MqttPublishMessage message) throws Exception {
+        JsonObject json;
+        try (ByteBufferInputStream inputStream = new ByteBufferInputStream(message.payload().nioBuffer())) {
+            json = Json.createReader(inputStream).readObject();
+        }
+
+        Integer action = getInteger(json, "a");
+        if (action == null) {
+            return null;
+        }
+        return switch (action) {
+            case 19 -> decodeLocation(deviceSession, json);
+            case 27 -> decodeStatus(deviceSession, json);
+            case 16 -> decodeParameters(deviceSession, json);
+            case 17 -> {
+                Position position = newPosition(deviceSession, new Date());
+                getLastLocation(position, position.getDeviceTime());
+                Integer error = getInteger(json, "e");
+                if (error != null) {
+                    position.set("errorCode", error);
+                }
+                position.addAlarm(Position.ALARM_FAULT);
+                yield position;
+            }
+            case 2, 4, 6, 8, 10, 12, 14, 22, 25, 34, 36, 38, 40, 42, 44, 50, 54, 61, 63, 66, 68, 69, 72, 74, 76,
+                    78, 80, 84, 98, 102, 104, 106, 108, 110 -> decodeAcknowledgement(deviceSession, json, action);
+            default -> null;
+        };
+    }
+
+}

@@ -77,6 +77,7 @@ import org.traccar.protocol.EsealProtocol;
 import org.traccar.protocol.EskyProtocol;
 import org.traccar.protocol.ExtremTracProtocol;
 import org.traccar.protocol.FifotrackProtocol;
+import org.traccar.protocol.FitriderProtocol;
 import org.traccar.protocol.FleetGuideProtocol;
 import org.traccar.protocol.FlespiProtocol;
 import org.traccar.protocol.FlexApiProtocol;
@@ -564,6 +565,7 @@ public class PortConfigSuffix extends ConfigSuffix<Integer> {
         put(R16hProtocol.class, 5266);
         put(JimiPhotoProtocol.class, 5267);
         put(OmniEbikeProtocol.class, 5268);
+        put(FitriderProtocol.class, 5269);
     }
 
     PortConfigSuffix(String key, List<KeyType> types) {

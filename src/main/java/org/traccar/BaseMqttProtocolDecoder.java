@@ -20,7 +20,9 @@ import io.netty.handler.codec.mqtt.MqttConnectMessage;
 import io.netty.handler.codec.mqtt.MqttConnectReturnCode;
 import io.netty.handler.codec.mqtt.MqttMessage;
 import io.netty.handler.codec.mqtt.MqttMessageBuilders;
+import io.netty.handler.codec.mqtt.MqttMessageType;
 import io.netty.handler.codec.mqtt.MqttPublishMessage;
+import io.netty.handler.codec.mqtt.MqttQoS;
 import io.netty.handler.codec.mqtt.MqttSubscribeMessage;
 import org.traccar.session.DeviceSession;
 
@@ -34,18 +36,25 @@ public abstract class BaseMqttProtocolDecoder extends BaseProtocolDecoder {
 
     protected abstract Object decode(DeviceSession deviceSession, MqttPublishMessage message) throws Exception;
 
+    protected boolean authenticate(MqttConnectMessage message) {
+        return true;
+    }
+
     @Override
     protected final Object decode(
             Channel channel, SocketAddress remoteAddress, Object msg) throws Exception {
 
         if (msg instanceof MqttConnectMessage message) {
 
-            DeviceSession deviceSession = getDeviceSession(
-                    channel, remoteAddress, message.payload().clientIdentifier());
+            boolean authenticated = authenticate(message);
+            DeviceSession deviceSession = authenticated ? getDeviceSession(
+                    channel, remoteAddress, message.payload().clientIdentifier()) : null;
 
             MqttConnectReturnCode returnCode = deviceSession != null
                     ? MqttConnectReturnCode.CONNECTION_ACCEPTED
-                    : MqttConnectReturnCode.CONNECTION_REFUSED_IDENTIFIER_REJECTED;
+                    : authenticated
+                            ? MqttConnectReturnCode.CONNECTION_REFUSED_IDENTIFIER_REJECTED
+                            : MqttConnectReturnCode.CONNECTION_REFUSED_BAD_USER_NAME_OR_PASSWORD;
 
             MqttMessage response = MqttMessageBuilders.connAck().returnCode(returnCode).build();
 
@@ -55,12 +64,23 @@ public abstract class BaseMqttProtocolDecoder extends BaseProtocolDecoder {
 
         } else if (msg instanceof MqttSubscribeMessage message) {
 
-            MqttMessage response = MqttMessageBuilders.subAck()
-                    .packetId(message.variableHeader().messageId())
-                    .build();
+            var responseBuilder = MqttMessageBuilders.subAck()
+                    .packetId(message.variableHeader().messageId());
+            for (var subscription : message.payload().topicSubscriptions()) {
+                MqttQoS qos = subscription.qualityOfService().value() > 0
+                        ? MqttQoS.AT_LEAST_ONCE : MqttQoS.AT_MOST_ONCE;
+                responseBuilder.addGrantedQos(qos);
+            }
 
             if (channel != null) {
-                channel.writeAndFlush(new NetworkMessage(response, remoteAddress));
+                channel.writeAndFlush(new NetworkMessage(responseBuilder.build(), remoteAddress));
+            }
+
+        } else if (msg instanceof MqttMessage message
+                && message.fixedHeader().messageType() == MqttMessageType.PINGREQ) {
+
+            if (channel != null) {
+                channel.writeAndFlush(new NetworkMessage(MqttMessage.PINGRESP, remoteAddress));
             }
 
         } else if (msg instanceof MqttPublishMessage message) {
@@ -72,11 +92,10 @@ public abstract class BaseMqttProtocolDecoder extends BaseProtocolDecoder {
 
             Object result = decode(deviceSession, message);
 
-            MqttMessage response = MqttMessageBuilders.pubAck()
-                    .packetId(message.variableHeader().packetId())
-                    .build();
-
-            if (channel != null) {
+            if (channel != null && message.fixedHeader().qosLevel().value() > 0) {
+                MqttMessage response = MqttMessageBuilders.pubAck()
+                        .packetId(message.variableHeader().packetId())
+                        .build();
                 channel.writeAndFlush(new NetworkMessage(response, remoteAddress));
             }
 
