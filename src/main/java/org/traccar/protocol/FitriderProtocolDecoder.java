@@ -302,6 +302,7 @@ public class FitriderProtocolDecoder extends BaseMqttProtocolDecoder {
         }
 
         Integer action = getInteger(json, "a");
+        LOGGER.info("Fitrider payload: {}", json);
         if (action == null) {
             return null;
         }
