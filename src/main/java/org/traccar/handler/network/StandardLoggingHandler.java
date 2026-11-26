@@ -84,17 +84,22 @@ public class StandardLoggingHandler extends ChannelDuplexHandler {
             if (networkMessage.getMessage() instanceof ByteBuf data) {
                 LogRecord record = new LogRecord(ctx.channel().localAddress(), networkMessage.getRemoteAddress());
                 record.setProtocol(protocol);
-                if (decodeTextData && BufferUtil.isPrintable(data, data.readableBytes())) {
-                    record.setData(data.getCharSequence(
-                            data.readerIndex(), data.readableBytes(), StandardCharsets.US_ASCII).toString()
-                            .replace("\r", "\\r").replace("\n", "\\n"));
-                } else {
-                    record.setData(ByteBufUtil.hexDump(data));
-                }
+                record.setData(getData(data));
                 return record;
             }
         }
         return null;
+    }
+
+    String getData(ByteBuf data) {
+        if (protocol.equals("fitrider")) {
+            return "MQTT frame redacted";
+        } else if (decodeTextData && BufferUtil.isPrintable(data, data.readableBytes())) {
+            return data.getCharSequence(
+                    data.readerIndex(), data.readableBytes(), StandardCharsets.US_ASCII).toString()
+                    .replace("\r", "\\r").replace("\n", "\\n");
+        }
+        return ByteBufUtil.hexDump(data);
     }
 
     private void log(ChannelHandlerContext ctx, boolean downstream, LogRecord record) {
