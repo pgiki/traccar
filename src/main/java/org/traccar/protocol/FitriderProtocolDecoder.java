@@ -15,6 +15,8 @@
  */
 package org.traccar.protocol;
 
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufUtil;
 import io.netty.handler.codec.mqtt.MqttConnectMessage;
 import io.netty.handler.codec.mqtt.MqttPublishMessage;
 import jakarta.json.Json;
@@ -22,7 +24,8 @@ import jakarta.json.JsonNumber;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonString;
 import jakarta.json.JsonValue;
-import org.apache.kafka.common.utils.ByteBufferInputStream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.traccar.BaseMqttProtocolDecoder;
 import org.traccar.Protocol;
 import org.traccar.config.Keys;
@@ -30,11 +33,17 @@ import org.traccar.helper.UnitsConverter;
 import org.traccar.model.Position;
 import org.traccar.session.DeviceSession;
 
+import java.io.ByteArrayInputStream;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.Objects;
 
 public class FitriderProtocolDecoder extends BaseMqttProtocolDecoder {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(FitriderProtocolDecoder.class);
+
+    private static final int MAX_LOGGED_PAYLOAD = 512;
 
     public FitriderProtocolDecoder(Protocol protocol) {
         super(protocol);
@@ -270,8 +279,26 @@ public class FitriderProtocolDecoder extends BaseMqttProtocolDecoder {
     @Override
     protected Object decode(DeviceSession deviceSession, MqttPublishMessage message) throws Exception {
         JsonObject json;
-        try (ByteBufferInputStream inputStream = new ByteBufferInputStream(message.payload().nioBuffer())) {
-            json = Json.createReader(inputStream).readObject();
+        ByteBuf payload = message.payload();
+        byte[] bytes = new byte[payload.readableBytes()];
+        payload.getBytes(payload.readerIndex(), bytes);
+        try {
+            json = Json.createReader(new ByteArrayInputStream(bytes)).readObject();
+        } catch (RuntimeException e) {
+            // Some firmware builds emit JSON with typographic quotation marks
+            String normalized = new String(bytes, StandardCharsets.UTF_8)
+                    .replace('\u201C', '"')
+                    .replace('\u201D', '"')
+                    .replace('\uFF02', '"');
+            try {
+                json = Json.createReader(new StringReader(normalized)).readObject();
+            } catch (RuntimeException ignored) {
+                int length = Math.min(bytes.length, MAX_LOGGED_PAYLOAD);
+                LOGGER.warn("Unsupported payload on topic {} ({} bytes): {}",
+                        message.variableHeader().topicName(), bytes.length,
+                        ByteBufUtil.hexDump(payload, payload.readerIndex(), length));
+                return null;
+            }
         }
 
         Integer action = getInteger(json, "a");

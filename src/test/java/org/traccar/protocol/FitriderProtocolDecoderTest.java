@@ -109,6 +109,19 @@ public class FitriderProtocolDecoderTest extends ProtocolTest {
     }
 
     @Test
+    public void testCurlyQuotes() throws Exception {
+
+        var decoder = inject(new TestDecoder());
+
+        verifyNull(decoder, MqttMessageBuilders.connect().clientId("vehicle-123").build());
+        verifyPosition(decoder, publish(
+                "{\u201Ca\u201D:19,\u201Ci\u201D:\u201Cvehicle-123\u201D,"
+                        + "\u201Cg\u201D:\u201C30.343145,120.107048,0,0\u201D,\u201Ct\u201D:1697040000}"),
+                position("2023-10-11 16:00:00.000", true, 30.343145, 120.107048));
+
+    }
+
+    @Test
     public void testStatus() throws Exception {
 
         var decoder = inject(new TestDecoder());
