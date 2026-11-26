@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -62,6 +63,24 @@ public class FitriderProtocolDecoderTest extends ProtocolTest {
                 .username("wrong-user")
                 .password("wrong-password".getBytes(StandardCharsets.UTF_8))
                 .build()));
+
+    }
+
+    @Test
+    public void testMalformedMessage() throws Exception {
+
+        var decoder = inject(new TestDecoder());
+
+        // Invalid PUBLISH QoS (3) makes Netty emit a message with a null fixed header
+        var nettyChannel = new io.netty.channel.embedded.EmbeddedChannel(
+                new io.netty.handler.codec.mqtt.MqttDecoder());
+        nettyChannel.writeInbound(Unpooled.wrappedBuffer(new byte[]{0x36, 0x00}));
+        Object invalid = nettyChannel.readInbound();
+        nettyChannel.finishAndReleaseAll();
+
+        assertTrue(invalid instanceof io.netty.handler.codec.mqtt.MqttMessage);
+        assertNull(((io.netty.handler.codec.mqtt.MqttMessage) invalid).fixedHeader());
+        assertNull(decoder.decodeMessage(invalid));
 
     }
 

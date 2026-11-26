@@ -24,11 +24,15 @@ import io.netty.handler.codec.mqtt.MqttMessageType;
 import io.netty.handler.codec.mqtt.MqttPublishMessage;
 import io.netty.handler.codec.mqtt.MqttQoS;
 import io.netty.handler.codec.mqtt.MqttSubscribeMessage;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.traccar.session.DeviceSession;
 
 import java.net.SocketAddress;
 
 public abstract class BaseMqttProtocolDecoder extends BaseProtocolDecoder {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(BaseMqttProtocolDecoder.class);
 
     public BaseMqttProtocolDecoder(Protocol protocol) {
         super(protocol);
@@ -43,6 +47,12 @@ public abstract class BaseMqttProtocolDecoder extends BaseProtocolDecoder {
     @Override
     protected final Object decode(
             Channel channel, SocketAddress remoteAddress, Object msg) throws Exception {
+
+        if (msg instanceof MqttMessage mqttMessage && mqttMessage.decoderResult().isFailure()) {
+            // Netty produces a message with a null fixed header when a frame cannot be decoded
+            LOGGER.debug("Malformed MQTT message from {}", remoteAddress, mqttMessage.decoderResult().cause());
+            return null;
+        }
 
         if (msg instanceof MqttConnectMessage message) {
 
