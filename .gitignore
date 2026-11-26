@@ -17,7 +17,7 @@ traccar.xml
 .env.example
 branding/branding.json
 branding/assets/
-docs/omni-ebike-ecu-protocol.pdf
+docs/new-protocols
 demo/
 traccar-web/
 tools/gps-normalize

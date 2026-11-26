@@ -70,6 +70,45 @@ echo "    node  : $(node --version)"
 echo "    npm   : $(npm --version)"
 echo "    config: $CONFIG"
 
+# ── Resolve compatible JDK for Gradle ─────────────────────────────────────────
+required_java=$(grep -oE 'JavaVersion\.VERSION_[0-9]+' build.gradle 2>/dev/null | head -1 | grep -oE '[0-9]+' || echo "21")
+java_major_of() {
+  "$1" -version 2>&1 | awk -F '"' '/version/ {v=$2; split(v,a,"."); print (a[1]=="1"?a[2]:a[1]); exit}'
+}
+gradle_java="${JAVA_HOME:+$JAVA_HOME/bin/java}"
+gradle_java="${gradle_java:-$(command -v java)}"
+gradle_major=$(java_major_of "$gradle_java")
+if [[ "$gradle_major" -lt "$required_java" ]]; then
+  echo "    WARN: Gradle Java is $gradle_major ($gradle_java) but project requires $required_java"
+  path_java="$(command -v java)"
+  path_major=$(java_major_of "$path_java")
+  if [[ "$path_major" -ge "$required_java" ]]; then
+    resolved_home=""
+    if command -v /usr/libexec/java_home >/dev/null; then
+      resolved_home="$(/usr/libexec/java_home -v "$required_java" 2>/dev/null || true)"
+    fi
+    if [[ -z "$resolved_home" ]]; then
+      resolved_home="$(cd "$(dirname "$path_java")/.." && pwd)"
+    fi
+    export JAVA_HOME="$resolved_home"
+    export PATH="$JAVA_HOME/bin:$PATH"
+    echo "    Using JAVA_HOME=$JAVA_HOME"
+  elif command -v /usr/libexec/java_home >/dev/null; then
+    resolved_home="$(/usr/libexec/java_home -v "$required_java" 2>/dev/null || true)"
+    if [[ -n "$resolved_home" ]]; then
+      export JAVA_HOME="$resolved_home"
+      export PATH="$JAVA_HOME/bin:$PATH"
+      echo "    Using JAVA_HOME=$JAVA_HOME"
+    else
+      echo "ERROR: Java $required_java+ required but not found. Install JDK $required_java and set JAVA_HOME."
+      exit 1
+    fi
+  else
+    echo "ERROR: Java $required_java+ required but not found. Install JDK $required_java and set JAVA_HOME."
+    exit 1
+  fi
+fi
+
 # ── Step 1: Build Java server ─────────────────────────────────────────────────
 if [[ "$SKIP_JAVA" == false ]]; then
   echo ""
