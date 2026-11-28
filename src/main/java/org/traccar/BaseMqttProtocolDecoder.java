@@ -50,8 +50,20 @@ public abstract class BaseMqttProtocolDecoder extends BaseProtocolDecoder {
 
         if (msg instanceof MqttMessage mqttMessage && mqttMessage.decoderResult().isFailure()) {
             // Netty produces a message with a null fixed header when a frame cannot be decoded
-            LOGGER.debug("Malformed MQTT message from {}", remoteAddress, mqttMessage.decoderResult().cause());
+            if ("fitrider".equals(getProtocolName())) {
+                LOGGER.warn("Malformed MQTT message from {}: {}",
+                        remoteAddress, mqttMessage.decoderResult().cause().toString());
+            } else {
+                LOGGER.debug("Malformed MQTT message from {}", remoteAddress, mqttMessage.decoderResult().cause());
+            }
             return null;
+        }
+
+        if ("fitrider".equals(getProtocolName()) && msg instanceof MqttMessage mqttMessage
+                && mqttMessage.fixedHeader() != null
+                && mqttMessage.fixedHeader().messageType() != MqttMessageType.PUBLISH) {
+            LOGGER.info("MQTT message {} from {}",
+                    mqttMessage.fixedHeader().messageType(), remoteAddress);
         }
 
         if (msg instanceof MqttConnectMessage message) {
