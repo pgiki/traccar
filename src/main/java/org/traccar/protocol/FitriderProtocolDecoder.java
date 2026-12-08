@@ -38,15 +38,140 @@ import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class FitriderProtocolDecoder extends BaseMqttProtocolDecoder {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(FitriderProtocolDecoder.class);
 
     private static final int MAX_LOGGED_PAYLOAD = 512;
+    private static final long MIN_EPOCH_SECONDS = 1_000_000_000L;
+    private static final long MIN_EPOCH_MILLIS = 1_000_000_000_000L;
+
+    private static final class TelemetryState {
+        private Integer batteryLevel;
+        private Double battery;
+        private Boolean ignition;
+        private String status;
+        private Integer posture;
+        private Integer vibrationSensitivity;
+        private Boolean stationAttached;
+        private Integer speedLimit;
+        private Long hours;
+        private Double odometer;
+        private Integer tripDuration;
+        private Double odometerTrip;
+        private Integer errorCode;
+    }
+
+    private final ConcurrentHashMap<Long, TelemetryState> telemetryByDevice = new ConcurrentHashMap<>();
 
     public FitriderProtocolDecoder(Protocol protocol) {
         super(protocol);
+    }
+
+    private TelemetryState telemetryState(long deviceId) {
+        return telemetryByDevice.computeIfAbsent(deviceId, id -> new TelemetryState());
+    }
+
+    private void injectCachedTelemetry(Position position, long deviceId) {
+        TelemetryState state = telemetryByDevice.get(deviceId);
+        if (state == null) {
+            state = seedFromLastPosition(deviceId);
+            if (state == null) {
+                return;
+            }
+        }
+        if (!position.hasAttribute(Position.KEY_BATTERY_LEVEL) && state.batteryLevel != null) {
+            position.set(Position.KEY_BATTERY_LEVEL, state.batteryLevel);
+        }
+        if (!position.hasAttribute(Position.KEY_BATTERY) && state.battery != null) {
+            position.set(Position.KEY_BATTERY, state.battery);
+        }
+        if (!position.hasAttribute(Position.KEY_IGNITION) && state.ignition != null) {
+            position.set(Position.KEY_IGNITION, state.ignition);
+        }
+        if (!position.hasAttribute(Position.KEY_STATUS) && state.status != null) {
+            position.set(Position.KEY_STATUS, state.status);
+        }
+        if (!position.hasAttribute("posture") && state.posture != null) {
+            position.set("posture", state.posture);
+        }
+        if (!position.hasAttribute("vibrationSensitivity") && state.vibrationSensitivity != null) {
+            position.set("vibrationSensitivity", state.vibrationSensitivity);
+        }
+        if (!position.hasAttribute("stationAttached") && state.stationAttached != null) {
+            position.set("stationAttached", state.stationAttached);
+        }
+        if (!position.hasAttribute(Position.KEY_SPEED_LIMIT) && state.speedLimit != null) {
+            position.set(Position.KEY_SPEED_LIMIT, state.speedLimit);
+        }
+        if (!position.hasAttribute(Position.KEY_HOURS) && state.hours != null) {
+            position.set(Position.KEY_HOURS, state.hours);
+        }
+        if (!position.hasAttribute(Position.KEY_ODOMETER) && state.odometer != null) {
+            position.set(Position.KEY_ODOMETER, state.odometer);
+        }
+        if (!position.hasAttribute("tripDuration") && state.tripDuration != null) {
+            position.set("tripDuration", state.tripDuration);
+        }
+        if (!position.hasAttribute(Position.KEY_ODOMETER_TRIP) && state.odometerTrip != null) {
+            position.set(Position.KEY_ODOMETER_TRIP, state.odometerTrip);
+        }
+        if (!position.hasAttribute("errorCode") && state.errorCode != null) {
+            position.set("errorCode", state.errorCode);
+        }
+    }
+
+    private TelemetryState seedFromLastPosition(long deviceId) {
+        if (getCacheManager() == null) {
+            return null;
+        }
+        Position last = getCacheManager().getPosition(deviceId);
+        if (last == null) {
+            return null;
+        }
+        TelemetryState seeded = new TelemetryState();
+        if (last.getAttributes().get(Position.KEY_BATTERY_LEVEL) instanceof Number n) {
+            seeded.batteryLevel = n.intValue();
+        }
+        if (last.getAttributes().get(Position.KEY_BATTERY) instanceof Number n) {
+            seeded.battery = n.doubleValue();
+        }
+        if (last.getAttributes().get(Position.KEY_IGNITION) instanceof Boolean b) {
+            seeded.ignition = b;
+        }
+        if (last.getAttributes().get(Position.KEY_STATUS) instanceof String s) {
+            seeded.status = s;
+        }
+        if (last.getAttributes().get("posture") instanceof Number n) {
+            seeded.posture = n.intValue();
+        }
+        if (last.getAttributes().get("vibrationSensitivity") instanceof Number n) {
+            seeded.vibrationSensitivity = n.intValue();
+        }
+        if (last.getAttributes().get("stationAttached") instanceof Boolean b) {
+            seeded.stationAttached = b;
+        }
+        if (last.getAttributes().get(Position.KEY_SPEED_LIMIT) instanceof Number n) {
+            seeded.speedLimit = n.intValue();
+        }
+        if (last.getAttributes().get(Position.KEY_HOURS) instanceof Number n) {
+            seeded.hours = n.longValue();
+        }
+        if (last.getAttributes().get(Position.KEY_ODOMETER) instanceof Number n) {
+            seeded.odometer = n.doubleValue();
+        }
+        if (last.getAttributes().get("tripDuration") instanceof Number n) {
+            seeded.tripDuration = n.intValue();
+        }
+        if (last.getAttributes().get(Position.KEY_ODOMETER_TRIP) instanceof Number n) {
+            seeded.odometerTrip = n.doubleValue();
+        }
+        if (last.getAttributes().get("errorCode") instanceof Number n) {
+            seeded.errorCode = n.intValue();
+        }
+        return telemetryByDevice.computeIfAbsent(deviceId, id -> seeded);
     }
 
     @Override
@@ -106,7 +231,14 @@ public class FitriderProtocolDecoder extends BaseMqttProtocolDecoder {
 
     private static Date getTime(JsonObject json) {
         Double timestamp = getDouble(json, "t");
-        return timestamp != null ? new Date((long) (timestamp * 1000)) : new Date();
+        if (timestamp != null) {
+            if (timestamp >= MIN_EPOCH_MILLIS) {
+                return new Date(timestamp.longValue());
+            } else if (timestamp >= MIN_EPOCH_SECONDS) {
+                return new Date((long) (timestamp * 1000));
+            }
+        }
+        return new Date();
     }
 
     private Position newPosition(DeviceSession deviceSession, Date time) {
@@ -114,6 +246,20 @@ public class FitriderProtocolDecoder extends BaseMqttProtocolDecoder {
         position.setDeviceId(deviceSession.getDeviceId());
         position.setTime(time);
         return position;
+    }
+
+    private void anchorLastLocation(Position position) {
+        Position last = getCacheManager() != null ? getCacheManager().getPosition(position.getDeviceId()) : null;
+        if (last != null && last.getValid()) {
+            position.setValid(true);
+            position.setLatitude(last.getLatitude());
+            position.setLongitude(last.getLongitude());
+            position.setAltitude(last.getAltitude());
+            position.setCourse(last.getCourse());
+            position.setOutdated(false);
+        } else {
+            getLastLocation(position, position.getDeviceTime());
+        }
     }
 
     private Object decodeLocation(DeviceSession deviceSession, JsonObject json) {
@@ -144,6 +290,11 @@ public class FitriderProtocolDecoder extends BaseMqttProtocolDecoder {
         position.setLatitude(latitude);
         position.setLongitude(longitude);
 
+        Double timestamp = getDouble(json, "t");
+        if (timestamp != null && timestamp < MIN_EPOCH_SECONDS) {
+            position.set(Position.KEY_INDEX, timestamp.intValue());
+        }
+
         if (values.length > 2) {
             position.set("businessType", values[2].trim());
             if ("1".equals(values[2].trim())) {
@@ -154,25 +305,33 @@ public class FitriderProtocolDecoder extends BaseMqttProtocolDecoder {
             position.set("locationType", values[3].trim());
             position.set(Position.KEY_APPROXIMATE, "1".equals(values[3].trim()));
         }
+        injectCachedTelemetry(position, deviceSession.getDeviceId());
         return position;
     }
 
     private Object decodeStatus(DeviceSession deviceSession, JsonObject json) {
         Position position = newPosition(deviceSession, new Date());
-        getLastLocation(position, position.getDeviceTime());
+        anchorLastLocation(position);
+        TelemetryState state = telemetryState(deviceSession.getDeviceId());
 
         Integer battery = getInteger(json, "b");
         if (battery != null) {
             position.set(Position.KEY_BATTERY_LEVEL, battery);
+            state.batteryLevel = battery;
         }
         Integer powerStatus = getInteger(json, "c");
         if (powerStatus != null) {
-            position.set(Position.KEY_IGNITION, powerStatus == 0);
-            position.set(Position.KEY_STATUS, powerStatus == 0 ? "on" : "off");
+            boolean ignition = powerStatus == 0;
+            String statusText = ignition ? "on" : "off";
+            position.set(Position.KEY_IGNITION, ignition);
+            position.set(Position.KEY_STATUS, statusText);
+            state.ignition = ignition;
+            state.status = statusText;
         }
         Integer posture = getInteger(json, "s");
         if (posture != null) {
             position.set("posture", posture);
+            state.posture = posture;
             if (posture == 1) {
                 position.addAlarm(Position.ALARM_FALL_DOWN);
             }
@@ -180,25 +339,33 @@ public class FitriderProtocolDecoder extends BaseMqttProtocolDecoder {
         Double voltage = getDouble(json, "r");
         if (voltage != null) {
             position.set(Position.KEY_BATTERY, voltage);
+            state.battery = voltage;
         }
         Integer sensitivity = getInteger(json, "v");
         if (sensitivity != null) {
             position.set("vibrationSensitivity", sensitivity);
+            state.vibrationSensitivity = sensitivity;
         }
         Integer station = getInteger(json, "x");
         if (station != null) {
-            position.set("stationAttached", station == 1);
+            boolean attached = station == 1;
+            position.set("stationAttached", attached);
+            state.stationAttached = attached;
         }
+        injectCachedTelemetry(position, deviceSession.getDeviceId());
         return position;
     }
 
     private Object decodeParameters(DeviceSession deviceSession, JsonObject json) {
         Position position = newPosition(deviceSession, new Date());
-        getLastLocation(position, position.getDeviceTime());
+        anchorLastLocation(position);
+        TelemetryState state = telemetryState(deviceSession.getDeviceId());
 
         Integer speedLimit = getInteger(json, "k");
         if (speedLimit != null) {
-            position.set(Position.KEY_SPEED_LIMIT, speedLimit - 2000);
+            int limit = speedLimit - 2000;
+            position.set(Position.KEY_SPEED_LIMIT, limit);
+            state.speedLimit = limit;
         }
         Double speed = getDouble(json, "p");
         if (speed != null) {
@@ -207,6 +374,7 @@ public class FitriderProtocolDecoder extends BaseMqttProtocolDecoder {
         Integer error = getInteger(json, "e");
         if (error != null) {
             position.set("errorCode", error);
+            state.errorCode = error;
             if (error != 0) {
                 position.addAlarm(Position.ALARM_FAULT);
             }
@@ -214,34 +382,47 @@ public class FitriderProtocolDecoder extends BaseMqttProtocolDecoder {
         Integer battery = getInteger(json, "b");
         if (battery != null) {
             position.set(Position.KEY_BATTERY_LEVEL, battery);
+            state.batteryLevel = battery;
         }
         Integer totalTime = getInteger(json, "y");
         if (totalTime != null) {
-            position.set(Position.KEY_HOURS, totalTime * 1000L);
+            long hours = totalTime * 1000L;
+            position.set(Position.KEY_HOURS, hours);
+            state.hours = hours;
         }
         Double totalMileage = getDouble(json, "q");
         if (totalMileage != null) {
-            position.set(Position.KEY_ODOMETER, totalMileage * 1000);
+            double odometer = totalMileage * 1000;
+            position.set(Position.KEY_ODOMETER, odometer);
+            state.odometer = odometer;
         }
         Integer tripTime = getInteger(json, "w");
         if (tripTime != null) {
             position.set("tripDuration", tripTime);
+            state.tripDuration = tripTime;
         }
         Double tripMileage = getDouble(json, "z");
         if (tripMileage != null) {
-            position.set(Position.KEY_ODOMETER_TRIP, tripMileage * 1000);
+            double odometerTrip = tripMileage * 1000;
+            position.set(Position.KEY_ODOMETER_TRIP, odometerTrip);
+            state.odometerTrip = odometerTrip;
         }
         Integer powerStatus = getInteger(json, "c");
         if (powerStatus != null) {
-            position.set(Position.KEY_IGNITION, powerStatus == 0);
-            position.set(Position.KEY_STATUS, powerStatus == 0 ? "on" : "off");
+            boolean ignition = powerStatus == 0;
+            String statusText = ignition ? "on" : "off";
+            position.set(Position.KEY_IGNITION, ignition);
+            position.set(Position.KEY_STATUS, statusText);
+            state.ignition = ignition;
+            state.status = statusText;
         }
+        injectCachedTelemetry(position, deviceSession.getDeviceId());
         return position;
     }
 
     private Object decodeAcknowledgement(DeviceSession deviceSession, JsonObject json, int action) {
         Position position = newPosition(deviceSession, new Date());
-        getLastLocation(position, position.getDeviceTime());
+        anchorLastLocation(position);
 
         Integer status = getInteger(json, "s");
         String result = "command " + action;
@@ -273,6 +454,7 @@ public class FitriderProtocolDecoder extends BaseMqttProtocolDecoder {
             default -> {
             }
         }
+        injectCachedTelemetry(position, deviceSession.getDeviceId());
         return position;
     }
 
@@ -312,15 +494,16 @@ public class FitriderProtocolDecoder extends BaseMqttProtocolDecoder {
             case 16 -> decodeParameters(deviceSession, json);
             case 17 -> {
                 Position position = newPosition(deviceSession, new Date());
-                getLastLocation(position, position.getDeviceTime());
+                anchorLastLocation(position);
                 Integer error = getInteger(json, "e");
                 if (error != null) {
                     position.set("errorCode", error);
                 }
                 position.addAlarm(Position.ALARM_FAULT);
+                injectCachedTelemetry(position, deviceSession.getDeviceId());
                 yield position;
             }
-            case 2, 4, 6, 8, 10, 12, 14, 22, 25, 34, 36, 38, 40, 42, 44, 50, 54, 61, 63, 66, 68, 69, 72, 74, 76,
+            case 2, 4, 6, 8, 10, 12, 14, 22, 25, 34, 36, 38, 40, 42, 44, 50, 54, 57, 61, 63, 66, 68, 69, 72, 74, 76,
                     78, 80, 84, 98, 102, 104, 106, 108, 110 -> decodeAcknowledgement(deviceSession, json, action);
             default -> null;
         };

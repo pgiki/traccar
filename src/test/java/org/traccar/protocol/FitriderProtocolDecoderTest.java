@@ -139,6 +139,36 @@ public class FitriderProtocolDecoderTest extends ProtocolTest {
     }
 
     @Test
+    public void testRollingCounterAndTelemetryCache() throws Exception {
+
+        var decoder = inject(new TestDecoder());
+
+        verifyNull(decoder, MqttMessageBuilders.connect().clientId("E00034").build());
+
+        Position status = (Position) decoder.decodeMessage(publish(
+                "{\"a\":27,\"i\":\"E00034\",\"b\":53,\"c\":1,\"s\":0,\"r\":47.3,\"v\":25,\"x\":0}"));
+        assertEquals(53, status.getAttributes().get(Position.KEY_BATTERY_LEVEL));
+        assertEquals(47.3, status.getAttributes().get(Position.KEY_BATTERY));
+
+        long before = System.currentTimeMillis() - 5000;
+        Position location = (Position) decoder.decodeMessage(publish(
+                "{\"a\":19,\"i\":\"E00034\",\"g\":\"-6.78651,39.25976,0,0\",\"t\":454}"));
+        assertTrue(location.getValid());
+        assertEquals(-6.78651, location.getLatitude(), 0.00001);
+        assertEquals(39.25976, location.getLongitude(), 0.00001);
+        assertTrue(location.getFixTime().getTime() >= before);
+        assertEquals(454, location.getAttributes().get(Position.KEY_INDEX));
+        assertEquals(53, location.getAttributes().get(Position.KEY_BATTERY_LEVEL));
+        assertEquals(47.3, location.getAttributes().get(Position.KEY_BATTERY));
+        assertEquals(false, location.getAttributes().get(Position.KEY_IGNITION));
+
+        Position event = (Position) decoder.decodeMessage(publish(
+                "{\"a\":57,\"i\":\"E00034\",\"s\":1}"));
+        assertEquals("command 57, status 1", event.getAttributes().get(Position.KEY_RESULT));
+
+    }
+
+    @Test
     public void testVehicleParameters() throws Exception {
 
         var decoder = inject(new TestDecoder());
