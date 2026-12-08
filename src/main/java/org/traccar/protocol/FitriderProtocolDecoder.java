@@ -420,6 +420,21 @@ public class FitriderProtocolDecoder extends BaseMqttProtocolDecoder {
         return position;
     }
 
+    private Object decodeVibration(DeviceSession deviceSession, JsonObject json) {
+        Position position = newPosition(deviceSession, new Date());
+        anchorLastLocation(position);
+
+        Integer vibration = getInteger(json, "s");
+        if (vibration != null) {
+            position.set("vibration", vibration);
+            if (vibration == 1) {
+                position.addAlarm(Position.ALARM_VIBRATION);
+            }
+        }
+        injectCachedTelemetry(position, deviceSession.getDeviceId());
+        return position;
+    }
+
     private Object decodeAcknowledgement(DeviceSession deviceSession, JsonObject json, int action) {
         Position position = newPosition(deviceSession, new Date());
         anchorLastLocation(position);
@@ -491,6 +506,7 @@ public class FitriderProtocolDecoder extends BaseMqttProtocolDecoder {
         return switch (action) {
             case 19 -> decodeLocation(deviceSession, json);
             case 27 -> decodeStatus(deviceSession, json);
+            case 57 -> decodeVibration(deviceSession, json);
             case 16 -> decodeParameters(deviceSession, json);
             case 17 -> {
                 Position position = newPosition(deviceSession, new Date());
@@ -503,7 +519,7 @@ public class FitriderProtocolDecoder extends BaseMqttProtocolDecoder {
                 injectCachedTelemetry(position, deviceSession.getDeviceId());
                 yield position;
             }
-            case 2, 4, 6, 8, 10, 12, 14, 22, 25, 34, 36, 38, 40, 42, 44, 50, 54, 57, 61, 63, 66, 68, 69, 72, 74, 76,
+            case 2, 4, 6, 8, 10, 12, 14, 22, 25, 34, 36, 38, 40, 42, 44, 50, 54, 61, 63, 66, 68, 69, 72, 74, 76,
                     78, 80, 84, 98, 102, 104, 106, 108, 110 -> decodeAcknowledgement(deviceSession, json, action);
             default -> null;
         };

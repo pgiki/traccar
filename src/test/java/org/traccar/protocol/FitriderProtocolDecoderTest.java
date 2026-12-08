@@ -164,7 +164,12 @@ public class FitriderProtocolDecoderTest extends ProtocolTest {
 
         Position event = (Position) decoder.decodeMessage(publish(
                 "{\"a\":57,\"i\":\"E00034\",\"s\":1}"));
-        assertEquals("command 57, status 1", event.getAttributes().get(Position.KEY_RESULT));
+        assertEquals(Position.ALARM_VIBRATION, event.getAttributes().get(Position.KEY_ALARM));
+        assertNull(event.getAttributes().get(Position.KEY_RESULT));
+
+        Position quiet = (Position) decoder.decodeMessage(publish(
+                "{\"a\":57,\"i\":\"E00034\",\"s\":0}"));
+        assertNull(quiet.getAttributes().get(Position.KEY_ALARM));
 
     }
 

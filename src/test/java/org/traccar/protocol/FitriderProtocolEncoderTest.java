@@ -46,6 +46,19 @@ public class FitriderProtocolEncoderTest extends ProtocolTest {
         assertEquals("{\"a\":101,\"u\":\"iot.example.com:5269:user:password:\"}",
                 message.payload().toString(StandardCharsets.UTF_8));
 
+        var sequence = encoder.encodeSequence(command(Command.TYPE_ENGINE_RESUME, null));
+        assertEquals(2, sequence.size());
+        assertEquals("{\"a\":1}", sequence.get(0).payload().toString(StandardCharsets.UTF_8));
+        assertEquals("{\"a\":105}", sequence.get(1).payload().toString(StandardCharsets.UTF_8));
+
+        sequence = encoder.encodeSequence(command(Command.TYPE_ENGINE_STOP, null));
+        assertEquals(2, sequence.size());
+        assertEquals("{\"a\":107}", sequence.get(0).payload().toString(StandardCharsets.UTF_8));
+        assertEquals("{\"a\":3}", sequence.get(1).payload().toString(StandardCharsets.UTF_8));
+        assertEquals(MqttQoS.AT_LEAST_ONCE, sequence.get(1).fixedHeader().qosLevel());
+
+        assertNull(encoder.encodeSequence(command(Command.TYPE_CUSTOM, "{\"a\":71}")));
+
         assertNull(encoder.encodeCommand(command(Command.TYPE_SET_SPEED_LIMIT, "31")));
         assertNull(encoder.encodeCommand(command(Command.TYPE_CUSTOM, "not json")));
 

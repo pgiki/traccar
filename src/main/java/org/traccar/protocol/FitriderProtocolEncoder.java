@@ -17,22 +17,31 @@ package org.traccar.protocol;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelPromise;
 import io.netty.handler.codec.mqtt.MqttMessageBuilders;
 import io.netty.handler.codec.mqtt.MqttPublishMessage;
 import io.netty.handler.codec.mqtt.MqttQoS;
 import jakarta.json.Json;
-import jakarta.json.JsonObject;
 import jakarta.json.JsonNumber;
+import jakarta.json.JsonObject;
 import jakarta.json.JsonValue;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.traccar.BaseProtocolEncoder;
+import org.traccar.NetworkMessage;
 import org.traccar.Protocol;
+import org.traccar.helper.NetworkUtil;
 import org.traccar.model.Command;
 
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class FitriderProtocolEncoder extends BaseProtocolEncoder {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(FitriderProtocolEncoder.class);
 
     private final AtomicInteger nextMessageId = new AtomicInteger();
 
@@ -112,6 +121,41 @@ public class FitriderProtocolEncoder extends BaseProtocolEncoder {
             }
             default -> null;
         };
+    }
+
+    /**
+     * Start and stop are two-step operations on this hardware: the power state and the motor
+     * immobilizer are controlled by separate commands, so both have to be sent in order.
+     */
+    List<MqttPublishMessage> encodeSequence(Command command) {
+        return switch (command.getType()) {
+            case Command.TYPE_ENGINE_STOP -> List.of(
+                    publish(command, createPayload(107), 107),
+                    publish(command, createPayload(3), 3));
+            case Command.TYPE_ENGINE_RESUME -> List.of(
+                    publish(command, createPayload(1), 1),
+                    publish(command, createPayload(105), 105));
+            default -> null;
+        };
+    }
+
+    @Override
+    public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
+        if (msg instanceof NetworkMessage networkMessage
+                && networkMessage.getMessage() instanceof Command command) {
+            List<MqttPublishMessage> messages = encodeSequence(command);
+            if (messages != null) {
+                LOGGER.info("[{}] id: {}, command type: {} sent ({} messages)",
+                        NetworkUtil.session(ctx.channel()), getUniqueId(command.getDeviceId()),
+                        command.getType(), messages.size());
+                for (int i = 0; i < messages.size(); i++) {
+                    ChannelPromise messagePromise = i == messages.size() - 1 ? promise : ctx.newPromise();
+                    ctx.write(new NetworkMessage(messages.get(i), networkMessage.getRemoteAddress()), messagePromise);
+                }
+                return;
+            }
+        }
+        super.write(ctx, msg, promise);
     }
 
 }
