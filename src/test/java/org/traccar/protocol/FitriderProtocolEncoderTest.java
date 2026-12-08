@@ -1,11 +1,14 @@
 package org.traccar.protocol;
 
+import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.codec.mqtt.MqttPublishMessage;
 import io.netty.handler.codec.mqtt.MqttQoS;
 import org.junit.jupiter.api.Test;
+import org.traccar.NetworkMessage;
 import org.traccar.ProtocolTest;
 import org.traccar.model.Command;
 
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -61,6 +64,31 @@ public class FitriderProtocolEncoderTest extends ProtocolTest {
 
         assertNull(encoder.encodeCommand(command(Command.TYPE_SET_SPEED_LIMIT, "31")));
         assertNull(encoder.encodeCommand(command(Command.TYPE_CUSTOM, "not json")));
+
+    }
+
+    @Test
+    public void testWritePowerSequences() throws Exception {
+
+        var encoder = inject(new FitriderProtocolEncoder(null));
+        var channel = new EmbeddedChannel(encoder);
+        var address = new InetSocketAddress("127.0.0.1", 5269);
+
+        channel.writeOutbound(new NetworkMessage(command(Command.TYPE_ENGINE_RESUME, null), address));
+        MqttPublishMessage powerOn = (MqttPublishMessage) ((NetworkMessage) channel.readOutbound()).getMessage();
+        MqttPublishMessage unlock = (MqttPublishMessage) ((NetworkMessage) channel.readOutbound()).getMessage();
+        assertEquals("{\"a\":1}", powerOn.payload().toString(StandardCharsets.UTF_8));
+        assertEquals("{\"a\":105}", unlock.payload().toString(StandardCharsets.UTF_8));
+        assertNull(channel.readOutbound());
+
+        channel.writeOutbound(new NetworkMessage(command(Command.TYPE_ENGINE_STOP, null), address));
+        MqttPublishMessage lock = (MqttPublishMessage) ((NetworkMessage) channel.readOutbound()).getMessage();
+        MqttPublishMessage powerOff = (MqttPublishMessage) ((NetworkMessage) channel.readOutbound()).getMessage();
+        assertEquals("{\"a\":107}", lock.payload().toString(StandardCharsets.UTF_8));
+        assertEquals("{\"a\":3}", powerOff.payload().toString(StandardCharsets.UTF_8));
+        assertNull(channel.readOutbound());
+
+        channel.finishAndReleaseAll();
 
     }
 
