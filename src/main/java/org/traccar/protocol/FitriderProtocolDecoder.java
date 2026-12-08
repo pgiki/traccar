@@ -31,6 +31,8 @@ import org.traccar.Protocol;
 import org.traccar.config.Keys;
 import org.traccar.helper.UnitsConverter;
 import org.traccar.model.Position;
+import org.traccar.protocol.fitrider.FitriderAckSet;
+import org.traccar.protocol.fitrider.FitriderPendingCommands;
 import org.traccar.session.DeviceSession;
 
 import java.io.ByteArrayInputStream;
@@ -65,9 +67,14 @@ public class FitriderProtocolDecoder extends BaseMqttProtocolDecoder {
     }
 
     private final ConcurrentHashMap<Long, TelemetryState> telemetryByDevice = new ConcurrentHashMap<>();
+    private final FitriderPendingCommands pendingCommands = new FitriderPendingCommands();
 
     public FitriderProtocolDecoder(Protocol protocol) {
         super(protocol);
+    }
+
+    public void setPendingCommand(long deviceId, String type) {
+        pendingCommands.set(deviceId, type);
     }
 
     private TelemetryState telemetryState(long deviceId) {
@@ -440,11 +447,17 @@ public class FitriderProtocolDecoder extends BaseMqttProtocolDecoder {
         anchorLastLocation(position);
 
         Integer status = getInteger(json, "s");
-        String result = "command " + action;
-        if (status != null) {
-            result += ", status " + status;
+        String pending = pendingCommands.resolve(deviceSession.getDeviceId(), action);
+        if (FitriderAckSet.hasStandardResult(action, pending) && status != null) {
+            position.set(Position.KEY_RESULT, String.valueOf(status));
+        } else {
+            String result = "command " + action;
+            if (status != null) {
+                result += ", status " + status;
+            }
+            position.set(Position.KEY_RESULT, result);
         }
-        position.set(Position.KEY_RESULT, result);
+        FitriderAckSet.apply(position, action, status, pending);
 
         switch (action) {
             case 22 -> {
@@ -454,12 +467,6 @@ public class FitriderProtocolDecoder extends BaseMqttProtocolDecoder {
                 position.set("imei", getString(json, "m"));
             }
             case 25 -> position.set("imei", getString(json, "h"));
-            case 84 -> {
-                Integer locked = getInteger(json, "s");
-                if (locked != null) {
-                    position.set(Position.KEY_LOCK, locked == 0);
-                }
-            }
             case 98 -> {
                 Integer signal = getInteger(json, "x");
                 if (signal != null) {

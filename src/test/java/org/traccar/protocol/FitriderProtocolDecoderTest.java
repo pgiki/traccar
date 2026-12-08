@@ -8,6 +8,7 @@ import org.traccar.Protocol;
 import org.traccar.ProtocolTest;
 import org.traccar.config.Config;
 import org.traccar.config.Keys;
+import org.traccar.model.Command;
 import org.traccar.model.Position;
 
 import java.nio.charset.StandardCharsets;
@@ -170,6 +171,67 @@ public class FitriderProtocolDecoderTest extends ProtocolTest {
         Position quiet = (Position) decoder.decodeMessage(publish(
                 "{\"a\":57,\"i\":\"E00034\",\"s\":0}"));
         assertNull(quiet.getAttributes().get(Position.KEY_ALARM));
+
+    }
+
+    @Test
+    public void testAcknowledgements() throws Exception {
+
+        var decoder = inject(new TestDecoder());
+        verifyNull(decoder, MqttMessageBuilders.connect().clientId("vehicle-123").build());
+
+        Position unlock = (Position) decoder.decodeMessage(publish(
+                "{\"a\":106,\"i\":\"vehicle-123\",\"s\":0}"));
+        assertEquals("0", unlock.getAttributes().get(Position.KEY_RESULT));
+        assertEquals(false, unlock.getAttributes().get(Position.KEY_LOCK));
+        assertEquals(Position.ALARM_UNLOCK, unlock.getAttributes().get(Position.KEY_ALARM));
+
+        Position lock = (Position) decoder.decodeMessage(publish(
+                "{\"a\":108,\"i\":\"vehicle-123\",\"s\":0}"));
+        assertEquals("0", lock.getAttributes().get(Position.KEY_RESULT));
+        assertEquals(true, lock.getAttributes().get(Position.KEY_LOCK));
+        assertEquals(Position.ALARM_LOCK, lock.getAttributes().get(Position.KEY_ALARM));
+
+        Position failed = (Position) decoder.decodeMessage(publish(
+                "{\"a\":106,\"i\":\"vehicle-123\",\"s\":1}"));
+        assertEquals("1", failed.getAttributes().get(Position.KEY_RESULT));
+        assertNull(failed.getAttributes().get(Position.KEY_LOCK));
+        assertNull(failed.getAttributes().get(Position.KEY_ALARM));
+
+        Position chainClosed = (Position) decoder.decodeMessage(publish(
+                "{\"a\":84,\"i\":\"vehicle-123\",\"s\":0}"));
+        assertEquals("0", chainClosed.getAttributes().get(Position.KEY_RESULT));
+        assertEquals(true, chainClosed.getAttributes().get(Position.KEY_LOCK));
+
+        Position chainOpen = (Position) decoder.decodeMessage(publish(
+                "{\"a\":84,\"i\":\"vehicle-123\",\"s\":1}"));
+        assertEquals(false, chainOpen.getAttributes().get(Position.KEY_LOCK));
+
+    }
+
+    @Test
+    public void testPendingPowerAcks() throws Exception {
+
+        var decoder = inject(new TestDecoder());
+        verifyNull(decoder, MqttMessageBuilders.connect().clientId("vehicle-123").build());
+
+        // Only the power-off ack arrives for engineStop; it still confirms the lock.
+        decoder.setPendingCommand(1L, Command.TYPE_ENGINE_STOP);
+        Position powerOff = (Position) decoder.decodeMessage(publish(
+                "{\"a\":4,\"i\":\"vehicle-123\",\"t\":136,\"s\":0,\"n\":123456}"));
+        assertEquals("0", powerOff.getAttributes().get(Position.KEY_RESULT));
+        assertEquals(true, powerOff.getAttributes().get(Position.KEY_LOCK));
+        assertEquals(Position.ALARM_LOCK, powerOff.getAttributes().get(Position.KEY_ALARM));
+        assertEquals(false, powerOff.getAttributes().get(Position.KEY_IGNITION));
+
+        // And the power-on ack confirms the unlock after engineResume.
+        decoder.setPendingCommand(1L, Command.TYPE_ENGINE_RESUME);
+        Position powerOn = (Position) decoder.decodeMessage(publish(
+                "{\"a\":2,\"i\":\"vehicle-123\",\"t\":150,\"s\":0,\"n\":1}"));
+        assertEquals("0", powerOn.getAttributes().get(Position.KEY_RESULT));
+        assertEquals(false, powerOn.getAttributes().get(Position.KEY_LOCK));
+        assertEquals(Position.ALARM_UNLOCK, powerOn.getAttributes().get(Position.KEY_ALARM));
+        assertEquals(true, powerOn.getAttributes().get(Position.KEY_IGNITION));
 
     }
 

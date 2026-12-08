@@ -33,6 +33,7 @@ import org.traccar.NetworkMessage;
 import org.traccar.Protocol;
 import org.traccar.helper.NetworkUtil;
 import org.traccar.model.Command;
+import org.traccar.protocol.fitrider.FitriderCommandSet;
 
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
@@ -49,26 +50,13 @@ public class FitriderProtocolEncoder extends BaseProtocolEncoder {
         super(protocol);
     }
 
-    private static JsonObject createPayload(int action) {
-        return Json.createObjectBuilder().add("a", action).build();
-    }
-
-    private static JsonObject createPayload(int action, String key, int value) {
-        return Json.createObjectBuilder().add("a", action).add(key, value).build();
-    }
-
-    private static MqttQoS getQos(int action) {
-        return action == 3 || action == 13 || action == 49
-                ? MqttQoS.AT_LEAST_ONCE : MqttQoS.AT_MOST_ONCE;
-    }
-
     private MqttPublishMessage publish(Command command, JsonObject payload, int action) {
         return publish(command, payload.toString(), action);
     }
 
     private MqttPublishMessage publish(Command command, String payload, int action) {
         ByteBuf buffer = Unpooled.copiedBuffer(payload, StandardCharsets.UTF_8);
-        MqttQoS qos = getQos(action);
+        MqttQoS qos = FitriderCommandSet.qos(action);
         int messageId = qos == MqttQoS.AT_LEAST_ONCE
                 ? nextMessageId.updateAndGet(current -> current == 65535 ? 1 : current + 1) : 0;
         try {
@@ -102,25 +90,11 @@ public class FitriderProtocolEncoder extends BaseProtocolEncoder {
 
     @Override
     protected Object encodeCommand(Command command) {
-        return switch (command.getType()) {
-            case Command.TYPE_CUSTOM -> publishCustom(command);
-            case Command.TYPE_ENGINE_STOP -> publish(command, createPayload(107), 107);
-            case Command.TYPE_ENGINE_RESUME -> publish(command, createPayload(105), 105);
-            case Command.TYPE_POSITION_SINGLE -> publish(command, createPayload(18), 18);
-            case Command.TYPE_POWER_OFF -> publish(command, createPayload(3), 3);
-            case Command.TYPE_REBOOT_DEVICE -> publish(command, createPayload(20), 20);
-            case Command.TYPE_GET_DEVICE_STATUS -> publish(command, createPayload(15), 15);
-            case Command.TYPE_GET_VERSION -> publish(command, createPayload(21), 21);
-            case Command.TYPE_GET_MODEM_STATUS -> publish(command, createPayload(97), 97);
-            case Command.TYPE_SET_INDICATOR -> publish(
-                    command, createPayload(37, "d", command.getBoolean(Command.KEY_ENABLE) ? 1 : 0), 37);
-            case Command.TYPE_SET_SPEED_LIMIT -> {
-                int speed = command.getInteger(Command.KEY_DATA);
-                yield speed >= 0 && speed <= 30
-                        ? publish(command, createPayload(13, "k", 2000 + speed), 13) : null;
-            }
-            default -> null;
-        };
+        if (Command.TYPE_CUSTOM.equals(command.getType())) {
+            return publishCustom(command);
+        }
+        FitriderCommandSet.Frame frame = FitriderCommandSet.single(command);
+        return frame != null ? publish(command, frame.payload(), frame.action()) : null;
     }
 
     /**
@@ -128,15 +102,13 @@ public class FitriderProtocolEncoder extends BaseProtocolEncoder {
      * immobilizer are controlled by separate commands, so both have to be sent in order.
      */
     List<MqttPublishMessage> encodeSequence(Command command) {
-        return switch (command.getType()) {
-            case Command.TYPE_ENGINE_STOP -> List.of(
-                    publish(command, createPayload(107), 107),
-                    publish(command, createPayload(3), 3));
-            case Command.TYPE_ENGINE_RESUME -> List.of(
-                    publish(command, createPayload(1), 1),
-                    publish(command, createPayload(105), 105));
-            default -> null;
-        };
+        List<FitriderCommandSet.Frame> frames = FitriderCommandSet.sequence(command.getType());
+        if (frames == null) {
+            return null;
+        }
+        return frames.stream()
+                .map(frame -> publish(command, frame.payload(), frame.action()))
+                .toList();
     }
 
     @Override
@@ -145,6 +117,7 @@ public class FitriderProtocolEncoder extends BaseProtocolEncoder {
                 && networkMessage.getMessage() instanceof Command command) {
             List<MqttPublishMessage> messages = encodeSequence(command);
             if (messages != null) {
+                registerPendingCommand(ctx, command);
                 LOGGER.info("[{}] id: {}, command type: {} sent ({} messages)",
                         NetworkUtil.session(ctx.channel()), getUniqueId(command.getDeviceId()),
                         command.getType(), messages.size());
@@ -156,6 +129,13 @@ public class FitriderProtocolEncoder extends BaseProtocolEncoder {
             }
         }
         super.write(ctx, msg, promise);
+    }
+
+    private void registerPendingCommand(ChannelHandlerContext ctx, Command command) {
+        FitriderProtocolDecoder decoder = ctx.channel().pipeline().get(FitriderProtocolDecoder.class);
+        if (decoder != null) {
+            decoder.setPendingCommand(command.getDeviceId(), command.getType());
+        }
     }
 
 }

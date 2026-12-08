@@ -22,24 +22,13 @@ import org.traccar.BaseProtocol;
 import org.traccar.PipelineBuilder;
 import org.traccar.TrackerServer;
 import org.traccar.config.Config;
-import org.traccar.model.Command;
+import org.traccar.protocol.fitrider.FitriderCommandSet;
 
 public class FitriderProtocol extends BaseProtocol {
 
     @Inject
     public FitriderProtocol(Config config) {
-        setSupportedDataCommands(
-                Command.TYPE_CUSTOM,
-                Command.TYPE_ENGINE_STOP,
-                Command.TYPE_ENGINE_RESUME,
-                Command.TYPE_POSITION_SINGLE,
-                Command.TYPE_POWER_OFF,
-                Command.TYPE_REBOOT_DEVICE,
-                Command.TYPE_GET_DEVICE_STATUS,
-                Command.TYPE_GET_VERSION,
-                Command.TYPE_GET_MODEM_STATUS,
-                Command.TYPE_SET_INDICATOR,
-                Command.TYPE_SET_SPEED_LIMIT);
+        setSupportedDataCommands(FitriderCommandSet.supportedDataCommands().toArray(String[]::new));
         addServer(new TrackerServer(config, getName(), false) {
             @Override
             protected void addProtocolHandlers(PipelineBuilder pipeline, Config config) {
