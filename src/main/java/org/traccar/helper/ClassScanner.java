@@ -32,6 +32,31 @@ public final class ClassScanner {
 
     private ClassScanner() {}
 
+    /**
+     * Maps a jar entry to the class name to load, or null if the entry is not a class of the
+     * package. Directory entries have no extension, and sub-packages have to be mapped with dots.
+     */
+    static String classNameFromEntry(String packagePath, String entryName) {
+        int extensionIndex = entryName.lastIndexOf('.');
+        if (!entryName.startsWith(packagePath) || entryName.length() <= packagePath.length() + 5
+                || extensionIndex <= packagePath.length() + 1) {
+            return null;
+        }
+        return entryName.substring(packagePath.length() + 1, extensionIndex).replace('/', '.');
+    }
+
+    static List<String> classNamesFromJar(JarFile jarFile, String packagePath) {
+        List<String> names = new LinkedList<>();
+        Enumeration<JarEntry> jarEntries = jarFile.entries();
+        while (jarEntries.hasMoreElements()) {
+            String className = classNameFromEntry(packagePath, jarEntries.nextElement().getName());
+            if (className != null) {
+                names.add(className);
+            }
+        }
+        return names;
+    }
+
     public static List<Class<?>> findSubclasses(
             Class<?> baseClass) throws IOException, URISyntaxException, ReflectiveOperationException {
         return findSubclasses(baseClass, baseClass.getPackageName());
@@ -47,13 +72,7 @@ public final class ClassScanner {
         if (packageUrl.getProtocol().equals("jar")) {
             String jarFileName = URLDecoder.decode(packageUrl.getFile(), StandardCharsets.UTF_8);
             try (JarFile jf = new JarFile(jarFileName.substring(5, jarFileName.indexOf("!")))) {
-                Enumeration<JarEntry> jarEntries = jf.entries();
-                while (jarEntries.hasMoreElements()) {
-                    String entryName = jarEntries.nextElement().getName();
-                    if (entryName.startsWith(packagePath) && entryName.length() > packagePath.length() + 5) {
-                        names.add(entryName.substring(packagePath.length() + 1, entryName.lastIndexOf('.')));
-                    }
-                }
+                names.addAll(classNamesFromJar(jf, packagePath));
             }
         } else {
             File folder = new File(new URI(packageUrl.toString()));
@@ -61,7 +80,10 @@ public final class ClassScanner {
             if (files != null) {
                 for (File actual: files) {
                     String entryName = actual.getName();
-                    names.add(entryName.substring(0, entryName.lastIndexOf('.')));
+                    int extensionIndex = entryName.lastIndexOf('.');
+                    if (extensionIndex > 0) {
+                        names.add(entryName.substring(0, extensionIndex));
+                    }
                 }
             }
         }
