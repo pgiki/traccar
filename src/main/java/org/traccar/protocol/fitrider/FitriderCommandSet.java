@@ -70,8 +70,8 @@ public final class FitriderCommandSet {
                     frame(ACTION_LOCK_MOTOR),
                     frame(ACTION_POWER_OFF));
             case Command.TYPE_ENGINE_RESUME -> List.of(
-                    frame(ACTION_POWER_ON),
-                    frame(ACTION_UNLOCK_MOTOR));
+                    frame(ACTION_UNLOCK_MOTOR),
+                    frame(ACTION_POWER_ON));
             default -> null;
         };
     }

@@ -10,6 +10,7 @@ import org.traccar.model.Command;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -51,8 +52,8 @@ public class FitriderProtocolEncoderTest extends ProtocolTest {
 
         var sequence = encoder.encodeSequence(command(Command.TYPE_ENGINE_RESUME, null));
         assertEquals(2, sequence.size());
-        assertEquals("{\"a\":1}", sequence.get(0).payload().toString(StandardCharsets.UTF_8));
-        assertEquals("{\"a\":105}", sequence.get(1).payload().toString(StandardCharsets.UTF_8));
+        assertEquals("{\"a\":105}", sequence.get(0).payload().toString(StandardCharsets.UTF_8));
+        assertEquals("{\"a\":1}", sequence.get(1).payload().toString(StandardCharsets.UTF_8));
 
         sequence = encoder.encodeSequence(command(Command.TYPE_ENGINE_STOP, null));
         assertEquals(2, sequence.size());
@@ -75,16 +76,24 @@ public class FitriderProtocolEncoderTest extends ProtocolTest {
         var address = new InetSocketAddress("127.0.0.1", 5269);
 
         channel.writeOutbound(new NetworkMessage(command(Command.TYPE_ENGINE_RESUME, null), address));
-        MqttPublishMessage powerOn = (MqttPublishMessage) ((NetworkMessage) channel.readOutbound()).getMessage();
         MqttPublishMessage unlock = (MqttPublishMessage) ((NetworkMessage) channel.readOutbound()).getMessage();
-        assertEquals("{\"a\":1}", powerOn.payload().toString(StandardCharsets.UTF_8));
         assertEquals("{\"a\":105}", unlock.payload().toString(StandardCharsets.UTF_8));
+        assertNull(channel.readOutbound());
+
+        channel.advanceTimeBy(FitriderProtocolEncoder.SEQUENCE_INTERVAL_MILLIS, TimeUnit.MILLISECONDS);
+        channel.runScheduledPendingTasks();
+        MqttPublishMessage powerOn = (MqttPublishMessage) ((NetworkMessage) channel.readOutbound()).getMessage();
+        assertEquals("{\"a\":1}", powerOn.payload().toString(StandardCharsets.UTF_8));
         assertNull(channel.readOutbound());
 
         channel.writeOutbound(new NetworkMessage(command(Command.TYPE_ENGINE_STOP, null), address));
         MqttPublishMessage lock = (MqttPublishMessage) ((NetworkMessage) channel.readOutbound()).getMessage();
-        MqttPublishMessage powerOff = (MqttPublishMessage) ((NetworkMessage) channel.readOutbound()).getMessage();
         assertEquals("{\"a\":107}", lock.payload().toString(StandardCharsets.UTF_8));
+        assertNull(channel.readOutbound());
+
+        channel.advanceTimeBy(FitriderProtocolEncoder.SEQUENCE_INTERVAL_MILLIS, TimeUnit.MILLISECONDS);
+        channel.runScheduledPendingTasks();
+        MqttPublishMessage powerOff = (MqttPublishMessage) ((NetworkMessage) channel.readOutbound()).getMessage();
         assertEquals("{\"a\":3}", powerOff.payload().toString(StandardCharsets.UTF_8));
         assertNull(channel.readOutbound());
 

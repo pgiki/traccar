@@ -22,6 +22,7 @@ import io.netty.channel.ChannelPromise;
 import io.netty.handler.codec.mqtt.MqttMessageBuilders;
 import io.netty.handler.codec.mqtt.MqttPublishMessage;
 import io.netty.handler.codec.mqtt.MqttQoS;
+import io.netty.util.ReferenceCountUtil;
 import jakarta.json.Json;
 import jakarta.json.JsonNumber;
 import jakarta.json.JsonObject;
@@ -36,13 +37,21 @@ import org.traccar.model.Command;
 import org.traccar.protocol.fitrider.FitriderCommandSet;
 
 import java.io.StringReader;
+import java.net.SocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class FitriderProtocolEncoder extends BaseProtocolEncoder {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(FitriderProtocolEncoder.class);
+
+    /**
+     * The firmware only processes the last message of a burst, so consecutive frames of a
+     * multi-step command have to be spaced out. Measured acknowledgement latency is 1-6 seconds.
+     */
+    static final long SEQUENCE_INTERVAL_MILLIS = 6000;
 
     private final AtomicInteger nextMessageId = new AtomicInteger();
 
@@ -118,17 +127,29 @@ public class FitriderProtocolEncoder extends BaseProtocolEncoder {
             List<MqttPublishMessage> messages = encodeSequence(command);
             if (messages != null) {
                 registerPendingCommand(ctx, command);
-                LOGGER.info("[{}] id: {}, command type: {} sent ({} messages)",
+                LOGGER.info("[{}] id: {}, command type: {} sent ({} messages, {} ms apart)",
                         NetworkUtil.session(ctx.channel()), getUniqueId(command.getDeviceId()),
-                        command.getType(), messages.size());
-                for (int i = 0; i < messages.size(); i++) {
-                    ChannelPromise messagePromise = i == messages.size() - 1 ? promise : ctx.newPromise();
-                    ctx.write(new NetworkMessage(messages.get(i), networkMessage.getRemoteAddress()), messagePromise);
+                        command.getType(), messages.size(), SEQUENCE_INTERVAL_MILLIS);
+                SocketAddress remoteAddress = networkMessage.getRemoteAddress();
+                ctx.write(new NetworkMessage(messages.get(0), remoteAddress), promise);
+                for (int i = 1; i < messages.size(); i++) {
+                    scheduleMessage(ctx, messages.get(i), remoteAddress, SEQUENCE_INTERVAL_MILLIS * i);
                 }
                 return;
             }
         }
         super.write(ctx, msg, promise);
+    }
+
+    private void scheduleMessage(
+            ChannelHandlerContext ctx, MqttPublishMessage message, SocketAddress remoteAddress, long delay) {
+        ctx.channel().eventLoop().schedule(() -> {
+            if (ctx.channel().isActive()) {
+                ctx.writeAndFlush(new NetworkMessage(message, remoteAddress), ctx.voidPromise());
+            } else {
+                ReferenceCountUtil.release(message);
+            }
+        }, delay, TimeUnit.MILLISECONDS);
     }
 
     private void registerPendingCommand(ChannelHandlerContext ctx, Command command) {
