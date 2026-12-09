@@ -31,18 +31,26 @@ public final class FitriderPendingCommands {
 
     private static final long TIMEOUT_MS = 60_000L;
 
-    private record Pending(String type, long expiry) {
+    /**
+     * A power sequence sends two frames (motor lock and power state), and the firmware
+     * acknowledges each one separately. The pending entry has to survive the first
+     * acknowledgement so the second one is attributed to the same typed command as well.
+     */
+    private static final int SEQUENCE_ACKS = 2;
+
+    private record Pending(String type, long expiry, int remaining) {
     }
 
     private final ConcurrentHashMap<Long, Pending> pendingByDevice = new ConcurrentHashMap<>();
 
     public void set(long deviceId, String type) {
-        pendingByDevice.put(deviceId, new Pending(type, System.currentTimeMillis() + TIMEOUT_MS));
+        pendingByDevice.put(deviceId, new Pending(type, System.currentTimeMillis() + TIMEOUT_MS, SEQUENCE_ACKS));
     }
 
     /**
      * Returns the pending command type when the acknowledgement resolves it, otherwise null.
-     * The entry is removed only when the acknowledgement matches the pending command.
+     * The entry is removed only when the acknowledgement matches the pending command and no
+     * further acknowledgements of the same sequence are expected.
      */
     public String resolve(long deviceId, int action) {
         Pending pending = pendingByDevice.get(deviceId);
@@ -60,11 +68,16 @@ public final class FitriderPendingCommands {
                  FitriderAckSet.ACTION_LOCK_MOTOR_ACK -> Command.TYPE_ENGINE_STOP.equals(pending.type());
             default -> false;
         };
-        if (matches) {
-            pendingByDevice.remove(deviceId);
-            return pending.type();
+        if (!matches) {
+            return null;
         }
-        return null;
+        if (pending.remaining() <= 1) {
+            pendingByDevice.remove(deviceId);
+        } else {
+            pendingByDevice.put(
+                    deviceId, new Pending(pending.type(), pending.expiry(), pending.remaining() - 1));
+        }
+        return pending.type();
     }
 
     public void clear(long deviceId) {

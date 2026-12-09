@@ -236,6 +236,43 @@ public class FitriderProtocolDecoderTest extends ProtocolTest {
     }
 
     @Test
+    public void testPendingSequenceBothAcks() throws Exception {
+
+        var decoder = inject(new TestDecoder());
+        verifyNull(decoder, MqttMessageBuilders.connect().clientId("vehicle-123").build());
+
+        // Both acknowledgements of a power sequence belong to the same typed command.
+        decoder.setPendingCommand(1L, Command.TYPE_ENGINE_RESUME);
+        Position unlock = (Position) decoder.decodeMessage(publish(
+                "{\"a\":106,\"i\":\"vehicle-123\",\"s\":0}"));
+        assertEquals("0", unlock.getAttributes().get(Position.KEY_RESULT));
+        assertEquals(false, unlock.getAttributes().get(Position.KEY_LOCK));
+        assertEquals(Position.ALARM_UNLOCK, unlock.getAttributes().get(Position.KEY_ALARM));
+
+        Position powerOn = (Position) decoder.decodeMessage(publish(
+                "{\"a\":2,\"i\":\"vehicle-123\",\"t\":150,\"s\":0,\"n\":1}"));
+        assertEquals("0", powerOn.getAttributes().get(Position.KEY_RESULT));
+        assertEquals(false, powerOn.getAttributes().get(Position.KEY_LOCK));
+        assertEquals(Position.ALARM_UNLOCK, powerOn.getAttributes().get(Position.KEY_ALARM));
+        assertEquals(true, powerOn.getAttributes().get(Position.KEY_IGNITION));
+
+        decoder.setPendingCommand(1L, Command.TYPE_ENGINE_STOP);
+        Position lock = (Position) decoder.decodeMessage(publish(
+                "{\"a\":108,\"i\":\"vehicle-123\",\"s\":0}"));
+        assertEquals("0", lock.getAttributes().get(Position.KEY_RESULT));
+        assertEquals(true, lock.getAttributes().get(Position.KEY_LOCK));
+        assertEquals(Position.ALARM_LOCK, lock.getAttributes().get(Position.KEY_ALARM));
+
+        Position powerOff = (Position) decoder.decodeMessage(publish(
+                "{\"a\":4,\"i\":\"vehicle-123\",\"t\":160,\"s\":0,\"n\":2}"));
+        assertEquals("0", powerOff.getAttributes().get(Position.KEY_RESULT));
+        assertEquals(true, powerOff.getAttributes().get(Position.KEY_LOCK));
+        assertEquals(Position.ALARM_LOCK, powerOff.getAttributes().get(Position.KEY_ALARM));
+        assertEquals(false, powerOff.getAttributes().get(Position.KEY_IGNITION));
+
+    }
+
+    @Test
     public void testVehicleParameters() throws Exception {
 
         var decoder = inject(new TestDecoder());
