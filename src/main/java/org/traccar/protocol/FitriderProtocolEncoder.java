@@ -17,41 +17,24 @@ package org.traccar.protocol;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
-import io.netty.channel.ChannelHandlerContext;
-import io.netty.channel.ChannelPromise;
+import io.netty.channel.Channel;
 import io.netty.handler.codec.mqtt.MqttMessageBuilders;
 import io.netty.handler.codec.mqtt.MqttPublishMessage;
 import io.netty.handler.codec.mqtt.MqttQoS;
-import io.netty.util.ReferenceCountUtil;
 import jakarta.json.Json;
 import jakarta.json.JsonNumber;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonValue;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.traccar.BaseProtocolEncoder;
-import org.traccar.NetworkMessage;
 import org.traccar.Protocol;
-import org.traccar.helper.NetworkUtil;
 import org.traccar.model.Command;
 import org.traccar.protocol.fitrider.FitriderCommandSet;
 
 import java.io.StringReader;
-import java.net.SocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class FitriderProtocolEncoder extends BaseProtocolEncoder {
-
-    private static final Logger LOGGER = LoggerFactory.getLogger(FitriderProtocolEncoder.class);
-
-    /**
-     * The firmware only processes the last message of a burst, so consecutive frames of a
-     * multi-step command have to be spaced out. Measured acknowledgement latency is 1-6 seconds.
-     */
-    static final long SEQUENCE_INTERVAL_MILLIS = 6000;
 
     private final AtomicInteger nextMessageId = new AtomicInteger();
 
@@ -98,6 +81,15 @@ public class FitriderProtocolEncoder extends BaseProtocolEncoder {
     }
 
     @Override
+    protected Object encodeCommand(Channel channel, Command command) {
+        if (Command.TYPE_ENGINE_STOP.equals(command.getType())
+                || Command.TYPE_ENGINE_RESUME.equals(command.getType())) {
+            registerPendingCommand(channel, command);
+        }
+        return encodeCommand(command);
+    }
+
+    @Override
     protected Object encodeCommand(Command command) {
         if (Command.TYPE_CUSTOM.equals(command.getType())) {
             return publishCustom(command);
@@ -106,54 +98,11 @@ public class FitriderProtocolEncoder extends BaseProtocolEncoder {
         return frame != null ? publish(command, frame.payload(), frame.action()) : null;
     }
 
-    /**
-     * Start and stop are two-step operations on this hardware: the power state and the motor
-     * immobilizer are controlled by separate commands, so both have to be sent in order.
-     */
-    List<MqttPublishMessage> encodeSequence(Command command) {
-        List<FitriderCommandSet.Frame> frames = FitriderCommandSet.sequence(command.getType());
-        if (frames == null) {
-            return null;
+    private void registerPendingCommand(Channel channel, Command command) {
+        if (channel == null) {
+            return;
         }
-        return frames.stream()
-                .map(frame -> publish(command, frame.payload(), frame.action()))
-                .toList();
-    }
-
-    @Override
-    public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
-        if (msg instanceof NetworkMessage networkMessage
-                && networkMessage.getMessage() instanceof Command command) {
-            List<MqttPublishMessage> messages = encodeSequence(command);
-            if (messages != null) {
-                registerPendingCommand(ctx, command);
-                LOGGER.info("[{}] id: {}, command type: {} sent ({} messages, {} ms apart)",
-                        NetworkUtil.session(ctx.channel()), getUniqueId(command.getDeviceId()),
-                        command.getType(), messages.size(), SEQUENCE_INTERVAL_MILLIS);
-                SocketAddress remoteAddress = networkMessage.getRemoteAddress();
-                ctx.write(new NetworkMessage(messages.get(0), remoteAddress), promise);
-                for (int i = 1; i < messages.size(); i++) {
-                    scheduleMessage(ctx, messages.get(i), remoteAddress, SEQUENCE_INTERVAL_MILLIS * i);
-                }
-                return;
-            }
-        }
-        super.write(ctx, msg, promise);
-    }
-
-    private void scheduleMessage(
-            ChannelHandlerContext ctx, MqttPublishMessage message, SocketAddress remoteAddress, long delay) {
-        ctx.channel().eventLoop().schedule(() -> {
-            if (ctx.channel().isActive()) {
-                ctx.writeAndFlush(new NetworkMessage(message, remoteAddress), ctx.voidPromise());
-            } else {
-                ReferenceCountUtil.release(message);
-            }
-        }, delay, TimeUnit.MILLISECONDS);
-    }
-
-    private void registerPendingCommand(ChannelHandlerContext ctx, Command command) {
-        FitriderProtocolDecoder decoder = ctx.channel().pipeline().get(FitriderProtocolDecoder.class);
+        FitriderProtocolDecoder decoder = channel.pipeline().get(FitriderProtocolDecoder.class);
         if (decoder != null) {
             decoder.setPendingCommand(command.getDeviceId(), command.getType());
         }

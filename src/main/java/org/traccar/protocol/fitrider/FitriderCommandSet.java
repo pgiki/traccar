@@ -40,8 +40,6 @@ public final class FitriderCommandSet {
     public static final int ACTION_GET_VERSION = 21;
     public static final int ACTION_SET_INDICATOR = 37;
     public static final int ACTION_GET_MODEM_STATUS = 97;
-    public static final int ACTION_UNLOCK_MOTOR = 105;
-    public static final int ACTION_LOCK_MOTOR = 107;
 
     /**
      * A single MQTT publish produced by a Traccar command.
@@ -61,29 +59,13 @@ public final class FitriderCommandSet {
     }
 
     /**
-     * Multi-message commands, sent in order. Power and the motor immobilizer are separate
-     * operations on this hardware, so both frames are required.
-     */
-    public static List<Frame> sequence(String commandType) {
-        return switch (commandType) {
-            case Command.TYPE_ENGINE_STOP -> List.of(
-                    frame(ACTION_LOCK_MOTOR),
-                    frame(ACTION_POWER_OFF));
-            case Command.TYPE_ENGINE_RESUME -> List.of(
-                    frame(ACTION_UNLOCK_MOTOR),
-                    frame(ACTION_POWER_ON));
-            default -> null;
-        };
-    }
-
-    /**
      * Single-message commands. Custom payloads are handled by the encoder because they carry an
      * arbitrary action chosen by the caller.
      */
     public static Frame single(Command command) {
         return switch (command.getType()) {
-            case Command.TYPE_ENGINE_STOP -> frame(ACTION_LOCK_MOTOR);
-            case Command.TYPE_ENGINE_RESUME -> frame(ACTION_UNLOCK_MOTOR);
+            case Command.TYPE_ENGINE_STOP -> frame(ACTION_POWER_OFF);
+            case Command.TYPE_ENGINE_RESUME -> frame(ACTION_POWER_ON);
             case Command.TYPE_POSITION_SINGLE -> frame(ACTION_POSITION_SINGLE);
             case Command.TYPE_POWER_OFF -> frame(ACTION_POWER_OFF);
             case Command.TYPE_REBOOT_DEVICE -> frame(ACTION_REBOOT_DEVICE);

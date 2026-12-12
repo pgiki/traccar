@@ -236,12 +236,13 @@ public class FitriderProtocolDecoderTest extends ProtocolTest {
     }
 
     @Test
-    public void testPendingSequenceBothAcks() throws Exception {
+    public void testPendingPowerAndMotorAcks() throws Exception {
 
         var decoder = inject(new TestDecoder());
         verifyNull(decoder, MqttMessageBuilders.connect().clientId("vehicle-123").build());
 
-        // Both acknowledgements of a power sequence belong to the same typed command.
+        // A motor acknowledgement does not consume the pending command, so the following
+        // power acknowledgement is still attributed to the same typed command.
         decoder.setPendingCommand(1L, Command.TYPE_ENGINE_RESUME);
         Position unlock = (Position) decoder.decodeMessage(publish(
                 "{\"a\":106,\"i\":\"vehicle-123\",\"s\":0}"));

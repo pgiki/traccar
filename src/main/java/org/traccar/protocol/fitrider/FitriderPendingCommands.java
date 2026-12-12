@@ -22,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Correlates Fitrider acknowledgements with the typed command that was just sent.
  *
- * <p>The encoder calls {@link #set(long, String)} before publishing a power/motor sequence. The
+ * <p>The encoder calls {@link #set(long, String)} before publishing a power command. The
  * decoder calls {@link #resolve(long, int)} for every acknowledgement. Only an acknowledgement
  * that belongs to the pending command consumes the entry, so a late or unrelated frame cannot
  * flip the lock state.
@@ -31,26 +31,22 @@ public final class FitriderPendingCommands {
 
     private static final long TIMEOUT_MS = 60_000L;
 
-    /**
-     * A power sequence sends two frames (motor lock and power state), and the firmware
-     * acknowledges each one separately. The pending entry has to survive the first
-     * acknowledgement so the second one is attributed to the same typed command as well.
-     */
-    private static final int SEQUENCE_ACKS = 2;
-
-    private record Pending(String type, long expiry, int remaining) {
+    private record Pending(String type, long expiry) {
     }
 
     private final ConcurrentHashMap<Long, Pending> pendingByDevice = new ConcurrentHashMap<>();
 
     public void set(long deviceId, String type) {
-        pendingByDevice.put(deviceId, new Pending(type, System.currentTimeMillis() + TIMEOUT_MS, SEQUENCE_ACKS));
+        pendingByDevice.put(deviceId, new Pending(type, System.currentTimeMillis() + TIMEOUT_MS));
     }
 
     /**
      * Returns the pending command type when the acknowledgement resolves it, otherwise null.
-     * The entry is removed only when the acknowledgement matches the pending command and no
-     * further acknowledgements of the same sequence are expected.
+     * The entry is removed when the acknowledgement matches the pending command.
+     *
+     * <p>Motor lock/unlock acknowledgements (106/108) are handled unconditionally by
+     * {@link FitriderAckSet}, so they do not need to consume the pending entry; only the
+     * power acknowledgements attributed to an engine command do.
      */
     public String resolve(long deviceId, int action) {
         Pending pending = pendingByDevice.get(deviceId);
@@ -62,21 +58,14 @@ public final class FitriderPendingCommands {
             return null;
         }
         boolean matches = switch (action) {
-            case FitriderAckSet.ACTION_POWER_ON_ACK,
-                 FitriderAckSet.ACTION_UNLOCK_MOTOR_ACK -> Command.TYPE_ENGINE_RESUME.equals(pending.type());
-            case FitriderAckSet.ACTION_POWER_OFF_ACK,
-                 FitriderAckSet.ACTION_LOCK_MOTOR_ACK -> Command.TYPE_ENGINE_STOP.equals(pending.type());
+            case FitriderAckSet.ACTION_POWER_ON_ACK -> Command.TYPE_ENGINE_RESUME.equals(pending.type());
+            case FitriderAckSet.ACTION_POWER_OFF_ACK -> Command.TYPE_ENGINE_STOP.equals(pending.type());
             default -> false;
         };
         if (!matches) {
             return null;
         }
-        if (pending.remaining() <= 1) {
-            pendingByDevice.remove(deviceId);
-        } else {
-            pendingByDevice.put(
-                    deviceId, new Pending(pending.type(), pending.expiry(), pending.remaining() - 1));
-        }
+        pendingByDevice.remove(deviceId);
         return pending.type();
     }
 
