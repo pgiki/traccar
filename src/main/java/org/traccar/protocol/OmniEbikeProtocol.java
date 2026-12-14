@@ -22,15 +22,20 @@ import org.traccar.BaseProtocol;
 import org.traccar.PipelineBuilder;
 import org.traccar.TrackerServer;
 import org.traccar.config.Config;
+import org.traccar.database.NotificationManager;
 import org.traccar.model.Command;
+import org.traccar.protocol.omniebike.OmniEbikeCommandResultEventHandler;
 
 import jakarta.inject.Inject;
 import java.nio.charset.StandardCharsets;
 
 public class OmniEbikeProtocol extends BaseProtocol {
 
+    private final NotificationManager notificationManager;
+
     @Inject
-    public OmniEbikeProtocol(Config config) {
+    public OmniEbikeProtocol(Config config, NotificationManager notificationManager) {
+        this.notificationManager = notificationManager;
         setSupportedDataCommands(
                 Command.TYPE_CUSTOM,
                 Command.TYPE_ENGINE_STOP,
@@ -51,6 +56,7 @@ public class OmniEbikeProtocol extends BaseProtocol {
                 pipeline.addLast(new StringDecoder(StandardCharsets.ISO_8859_1));
                 pipeline.addLast(new OmniEbikeProtocolEncoder(OmniEbikeProtocol.this));
                 pipeline.addLast(new OmniEbikeProtocolDecoder(OmniEbikeProtocol.this));
+                pipeline.addLast(new OmniEbikeCommandResultEventHandler(notificationManager));
             }
         });
     }
