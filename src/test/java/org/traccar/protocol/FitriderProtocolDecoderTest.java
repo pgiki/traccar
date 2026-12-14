@@ -207,6 +207,22 @@ public class FitriderProtocolDecoderTest extends ProtocolTest {
                 "{\"a\":84,\"i\":\"vehicle-123\",\"s\":1}"));
         assertEquals(false, chainOpen.getAttributes().get(Position.KEY_LOCK));
 
+        // Generic setting acks expose the bare status as the standard
+        // result (0 = success, anything else = failure).
+        Position assistAck = (Position) decoder.decodeMessage(publish(
+                "{\"a\":50,\"i\":\"vehicle-123\",\"s\":0}"));
+        assertEquals("0", assistAck.getAttributes().get(Position.KEY_RESULT));
+
+        Position assistFailed = (Position) decoder.decodeMessage(publish(
+                "{\"a\":50,\"i\":\"vehicle-123\",\"s\":1}"));
+        assertEquals("1", failed.getAttributes().get(Position.KEY_RESULT));
+
+        // Version ack (22) carries vehicle power state in "s", not a status
+        // code, so it keeps the descriptive legacy result form.
+        Position versionAck = (Position) decoder.decodeMessage(publish(
+                "{\"a\":22,\"i\":\"vehicle-123\",\"s\":0}"));
+        assertEquals("command 22, status 0", versionAck.getAttributes().get(Position.KEY_RESULT));
+
     }
 
     @Test

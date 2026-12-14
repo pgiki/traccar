@@ -84,18 +84,6 @@ public final class FitriderAckSet {
         return false;
     }
 
-    /**
-     * Whether the acknowledgement result should be exposed as a bare status value so that shared
-     * command-result consumers can interpret it (0 = success, anything else = failure).
-     */
-    public static boolean hasStandardResult(int action, String pendingType) {
-        return action == ACTION_CHAIN_LOCK_STATUS
-                || action == ACTION_UNLOCK_MOTOR_ACK
-                || action == ACTION_LOCK_MOTOR_ACK
-                || (action == ACTION_POWER_ON_ACK && Command.TYPE_ENGINE_RESUME.equals(pendingType))
-                || (action == ACTION_POWER_OFF_ACK && Command.TYPE_ENGINE_STOP.equals(pendingType));
-    }
-
     private static void setLockOnSuccess(
             Position position, boolean locked, Integer status, String alarm) {
         if (status != null && status == 0) {

@@ -448,7 +448,12 @@ public class FitriderProtocolDecoder extends BaseMqttProtocolDecoder {
 
         Integer status = getInteger(json, "s");
         String pending = pendingCommands.resolve(deviceSession.getDeviceId(), action);
-        if (FitriderAckSet.hasStandardResult(action, pending) && status != null) {
+        // Standardize on the bare-status result convention used by other
+        // protocols (CommandResultEventHandler copies it to the event):
+        // "0" = success, anything else = failure. Exception: action 22
+        // (firmware version ack) carries vehicle power state in "s", not a
+        // status code, so it keeps the descriptive legacy string form.
+        if (status != null && action != 22) {
             position.set(Position.KEY_RESULT, String.valueOf(status));
         } else {
             String result = "command " + action;

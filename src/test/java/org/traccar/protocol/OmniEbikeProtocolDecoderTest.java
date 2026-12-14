@@ -328,6 +328,9 @@ public class OmniEbikeProtocolDecoderTest extends ProtocolTest {
         verifyAttribute(decoder, text(
                 "*SCOR,OM,123456789123456,S7,0,3,0,0#"),
                 "taillight", 0);
+        verifyAttribute(decoder, text(
+                "*SCOR,OM,123456789123456,S7,0,3,0,0#"),
+                Position.KEY_RESULT, "0");
 
         // --- S4: Vehicle settings 2 ---
         verifyAttribute(decoder, text(
@@ -342,6 +345,9 @@ public class OmniEbikeProtocolDecoderTest extends ProtocolTest {
         verifyAttribute(decoder, text(
                 "*SCOR,OM,123456789123456,S4,0,0,0,0,0,15,20,25#"),
                 Position.KEY_SPEED_LIMIT, UnitsConverter.knotsFromKph(25));
+        verifyAttribute(decoder, text(
+                "*SCOR,OM,123456789123456,S4,0,0,0,0,0,15,20,25#"),
+                Position.KEY_RESULT, "0");
 
         // --- W0: Alarms ---
         verifyAttribute(decoder, text(
@@ -367,6 +373,9 @@ public class OmniEbikeProtocolDecoderTest extends ProtocolTest {
         verifyAttribute(decoder, text(
                 "*SCOR,OM,123456789123456,V0,1#"),
                 "audioAlertCode", 1);
+        verifyAttribute(decoder, text(
+                "*SCOR,OM,123456789123456,V0,1#"),
+                Position.KEY_RESULT, "0");
 
         // --- D0: Valid GPS location (spec example) ---
         verifyPosition(decoder, text(
@@ -487,6 +496,9 @@ public class OmniEbikeProtocolDecoderTest extends ProtocolTest {
         verifyAttribute(decoder, text(
                 "*SCOR,OM,123456789123456,L5,1,0#"),
                 "externalDeviceResult", 0);
+        verifyAttribute(decoder, text(
+                "*SCOR,OM,123456789123456,L5,1,0#"),
+                Position.KEY_RESULT, "0");
 
         // --- L5: Status query (locked state) ---
         verifyAttribute(decoder, text(
@@ -495,6 +507,9 @@ public class OmniEbikeProtocolDecoderTest extends ProtocolTest {
         verifyAttribute(decoder, text(
                 "*SCOR,OM,123456789123456,L5,33,16#"),
                 "externalDeviceResult", 16);
+        verifyAttribute(decoder, text(
+                "*SCOR,OM,123456789123456,L5,33,16#"),
+                Position.KEY_RESULT, "0");
 
         // --- Z0: Controller customized data ---
         verifyAttribute(decoder, text(

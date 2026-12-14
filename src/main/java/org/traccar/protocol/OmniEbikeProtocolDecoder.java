@@ -551,11 +551,14 @@ public class OmniEbikeProtocolDecoder extends BaseProtocolDecoder {
             }
 
             case "S7" -> {
-                // Vehicle settings 1 echo-back: headlight, speed mode, throttle, taillight
+                // Vehicle settings 1 echo-back: headlight, speed mode, throttle, taillight.
+                // Echo replies carry no status field — the echo itself is the
+                // acknowledgement, exposed via the standard result attribute.
                 position.set("headlight", safeInt(values, dataIndex));
                 position.set("speedMode", safeInt(values, dataIndex + 1));
                 position.set(Position.KEY_THROTTLE, safeInt(values, dataIndex + 2));
                 position.set("taillight", safeInt(values, dataIndex + 3));
+                position.set(Position.KEY_RESULT, "0");
             }
 
             case "S4" -> {
@@ -573,6 +576,7 @@ public class OmniEbikeProtocolDecoder extends BaseProtocolDecoder {
                 position.set("highSpeedLimit", highLimit);
                 // Canonical limit for overspeed tooling (Omni limits are km/h)
                 position.set(Position.KEY_SPEED_LIMIT, UnitsConverter.knotsFromKph(highLimit));
+                position.set(Position.KEY_RESULT, "0");
             }
 
             case "W0" -> {
@@ -590,8 +594,9 @@ public class OmniEbikeProtocolDecoder extends BaseProtocolDecoder {
             }
 
             case "V0" -> {
-                // Audible alert echo-back
+                // Audible alert echo-back (echo itself is the acknowledgement)
                 position.set("audioAlertCode", safeInt(values, dataIndex));
+                position.set(Position.KEY_RESULT, "0");
             }
 
             case "G0" -> {
@@ -665,10 +670,15 @@ public class OmniEbikeProtocolDecoder extends BaseProtocolDecoder {
             }
 
             case "L5" -> {
-                // External device control result
+                // External device control result. Standard result mapping:
+                // 0 (success) and 16/17 (locked/unlocked state replies) are
+                // successful outcomes; 1 (failure) and 2 (timeout) are not.
                 position.set("externalDeviceOp", safeInt(values, dataIndex));
                 if (!safeStr(values, dataIndex + 1).isEmpty()) {
-                    position.set("externalDeviceResult", safeInt(values, dataIndex + 1));
+                    int externalResult = safeInt(values, dataIndex + 1);
+                    position.set("externalDeviceResult", externalResult);
+                    position.set(Position.KEY_RESULT,
+                            externalResult == 0 || externalResult == 16 || externalResult == 17 ? "0" : "1");
                 }
             }
 
