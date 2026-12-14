@@ -212,16 +212,21 @@ public class FitriderProtocolDecoderTest extends ProtocolTest {
         Position assistAck = (Position) decoder.decodeMessage(publish(
                 "{\"a\":50,\"i\":\"vehicle-123\",\"s\":0}"));
         assertEquals("0", assistAck.getAttributes().get(Position.KEY_RESULT));
+        assertEquals(50, assistAck.getAttributes().get("ackAction"));
 
         Position assistFailed = (Position) decoder.decodeMessage(publish(
                 "{\"a\":50,\"i\":\"vehicle-123\",\"s\":1}"));
         assertEquals("1", failed.getAttributes().get(Position.KEY_RESULT));
 
-        // Version ack (22) carries vehicle power state in "s", not a status
-        // code, so it keeps the descriptive legacy result form.
+        // Version reply (22) carries vehicle power state in "s", not a
+        // status code: informational only, never a command result.
         Position versionAck = (Position) decoder.decodeMessage(publish(
-                "{\"a\":22,\"i\":\"vehicle-123\",\"s\":0}"));
-        assertEquals("command 22, status 0", versionAck.getAttributes().get(Position.KEY_RESULT));
+                "{\"a\":22,\"i\":\"vehicle-123\",\"h\":\"V1\",\"f\":\"V2\","
+                        + "\"c\":\"123456\",\"m\":\"867584030387299\",\"s\":0}"));
+        assertNull(versionAck.getAttributes().get(Position.KEY_RESULT));
+        assertNull(versionAck.getAttributes().get("ackAction"));
+        assertEquals("V1", versionAck.getAttributes().get(Position.KEY_VERSION_HW));
+        assertEquals("V2", versionAck.getAttributes().get(Position.KEY_VERSION_FW));
 
     }
 

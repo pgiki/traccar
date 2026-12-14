@@ -442,35 +442,39 @@ public class FitriderProtocolDecoder extends BaseMqttProtocolDecoder {
         return position;
     }
 
+    private Object decodeVersion(DeviceSession deviceSession, JsonObject json) {
+        // Firmware/hardware version reply: informational only. Its "s" field
+        // is vehicle power state, not a status code, so it never goes
+        // through the acknowledgement path (no KEY_RESULT/ackAction).
+        Position position = newPosition(deviceSession, new Date());
+        anchorLastLocation(position);
+        position.set(Position.KEY_VERSION_HW, getString(json, "h"));
+        position.set(Position.KEY_VERSION_FW, getString(json, "f"));
+        position.set("simNumber", getString(json, "c"));
+        position.set("imei", getString(json, "m"));
+        injectCachedTelemetry(position, deviceSession.getDeviceId());
+        return position;
+    }
+
     private Object decodeAcknowledgement(DeviceSession deviceSession, JsonObject json, int action) {
         Position position = newPosition(deviceSession, new Date());
         anchorLastLocation(position);
 
         Integer status = getInteger(json, "s");
         String pending = pendingCommands.resolve(deviceSession.getDeviceId(), action);
-        // Standardize on the bare-status result convention used by other
-        // protocols (CommandResultEventHandler copies it to the event):
-        // "0" = success, anything else = failure. Exception: action 22
-        // (firmware version ack) carries vehicle power state in "s", not a
-        // status code, so it keeps the descriptive legacy string form.
-        if (status != null && action != 22) {
+        // Standard result convention shared with other protocols: bare
+        // status in KEY_RESULT ("0" = success, anything else = failure),
+        // which CommandResultEventHandler copies onto the commandResult
+        // event. The numeric ack action rides along as ackAction so
+        // consumers can correlate the ack to the command that was sent
+        // (Fitcoo ack code = sent action + 1).
+        if (status != null) {
             position.set(Position.KEY_RESULT, String.valueOf(status));
-        } else {
-            String result = "command " + action;
-            if (status != null) {
-                result += ", status " + status;
-            }
-            position.set(Position.KEY_RESULT, result);
+            position.set("ackAction", action);
         }
         FitriderAckSet.apply(position, action, status, pending);
 
         switch (action) {
-            case 22 -> {
-                position.set(Position.KEY_VERSION_HW, getString(json, "h"));
-                position.set(Position.KEY_VERSION_FW, getString(json, "f"));
-                position.set("simNumber", getString(json, "c"));
-                position.set("imei", getString(json, "m"));
-            }
             case 25 -> position.set("imei", getString(json, "h"));
             case 98 -> {
                 Integer signal = getInteger(json, "x");
@@ -531,7 +535,8 @@ public class FitriderProtocolDecoder extends BaseMqttProtocolDecoder {
                 injectCachedTelemetry(position, deviceSession.getDeviceId());
                 yield position;
             }
-            case 2, 4, 6, 8, 10, 12, 14, 22, 25, 34, 36, 38, 40, 42, 44, 50, 54, 61, 63, 66, 68, 69, 72, 74, 76,
+            case 22 -> decodeVersion(deviceSession, json);
+            case 2, 4, 6, 8, 10, 12, 14, 25, 34, 36, 38, 40, 42, 44, 50, 54, 61, 63, 66, 68, 69, 72, 74, 76,
                     78, 80, 84, 98, 102, 104, 106, 108, 110 -> decodeAcknowledgement(deviceSession, json, action);
             default -> null;
         };
