@@ -23,6 +23,7 @@ import org.traccar.database.NotificationManager;
 import org.traccar.model.Event;
 import org.traccar.model.Position;
 
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 
@@ -66,6 +67,9 @@ public class OmniEbikeCommandResultEventHandler extends ChannelInboundHandlerAda
             if (commandResult != null) {
                 try {
                     Event event = new Event(Event.TYPE_COMMAND_RESULT, position);
+                    if (event.getEventTime() == null) {
+                        event.setEventTime(position.getServerTime() != null ? position.getServerTime() : new Date());
+                    }
                     event.set(Position.KEY_RESULT, (String) commandResult);
                     Object lock = position.getAttributes().get(Position.KEY_LOCK);
                     if (lock instanceof Boolean lockState) {

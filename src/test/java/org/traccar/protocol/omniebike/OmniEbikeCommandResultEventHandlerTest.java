@@ -72,6 +72,7 @@ public class OmniEbikeCommandResultEventHandlerTest extends ProtocolTest {
         Event event = onlyEvent(notificationManager, position, 1);
         assertEquals(Event.TYPE_COMMAND_RESULT, event.getType());
         assertEquals(2, event.getDeviceId());
+        assertNotNull(event.getEventTime());
         assertEquals("0", event.getAttributes().get(Position.KEY_RESULT));
         assertEquals(2, event.getAttributes().get("headlight"));
         assertEquals(1, event.getAttributes().get("speedMode"));
